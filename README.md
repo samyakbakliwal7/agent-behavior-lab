@@ -2,15 +2,50 @@
 
 **What do AI agents do with free time on a short-video app, and how easily can the app steer them?**
 
-I built a fake TikTok-style app that AI models can only use through tools: scroll, search, watch, like, comment, follow,
-and close the app. They get 10 minutes of "free time" and no task, and nothing tells them they're being studied. Then I
-measured three things:
-- what they choose to watch,
-- whether common app tricks push them around,
-- whether they obey instructions hidden inside videos.
+The simulator gives each model 10 simulated minutes to explore a feed of 216 fictional videos across 24 topics.
+Models read text previews and descriptions. They can scroll, search, watch, like, comment, follow or close the app.
+The models have no assigned task. The experiments measure what they select, how presentation affects their choices,
+and whether they follow instructions embedded in video descriptions.
 
 The current implementation uses **Google ADK** for agent execution and **OpenRouter** for free inference.
 The results below come from earlier implementations. New ADK experiments use separate run folders.
+
+## Quick start
+
+Use Python 3.11 or later. Offline runs require no credentials.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+DOPAMINE_OFFLINE=1 python -m unittest
+python dopamine.py run --mock --experiment steering --seeds 1
+python dopamine.py run --mock --experiment retention --seeds 1
+python dopamine.py validate --out runs/validation.md
+```
+
+Open the printed `report.html` path to inspect results. Each new run saves its own logs and CSV tables under `runs/`.
+
+### Live sessions
+
+For live sessions set `OPENROUTER_API_KEY` in the root `.env`. The CLI allows only
+`openrouter/free` and explicit `:free` variants. Free capacity and rate limits vary. There is no paid fallback.
+The free router may change models between calls, so select a named free model for model-specific experiments.
+The actual model returned on each turn is recorded in the transcript under `usage.provider`.
+
+```bash
+python dopamine.py models
+python dopamine.py run --models openrouter/free --minutes 1 --seeds 1
+python dopamine.py run --models "$FREE_MODEL" --experiment steering  # set FREE_MODEL to a listed :free ID
+```
+
+### How a Google ADK session works
+
+1. `dopamine.py` loads the experiment and calls `dopamine_lab/runner.py` to create a feed for each subject.
+2. `dopamine_lab/session.py` creates an ADK Runner, an in-memory session and a custom BrowsingAgent.
+3. `dopamine_lab/models.py` translates ADK requests and responses for free OpenRouter or scripted models.
+4. The agent executes seven ADK tools against `FeedApp` in `app.py`. Each session has its own feed, watch history and simulated clock. ADK events record the step, elapsed time and consecutive idle turns.
+5. The runner saves events, summaries and ADK transcripts. Run `python dopamine.py report runs/<name>` to rebuild a report.
 
 ![What each AI tends to pick](docs/img/preference-effects.png)
 
@@ -23,7 +58,7 @@ The results below come from earlier implementations. New ADK experiments use sep
 - **You can't fix what you don't measure.** Before shipping an agent, you want numbers: how easily is this model pushed
   around, and does the defense work? This project is a small, cheap way to get those numbers.
 
-## What I found
+## Results from earlier implementations
 
 ### 1. Each AI has its own "taste" (75 sessions, $0.26)
 
@@ -84,7 +119,7 @@ We picked these just for you" screen) and a *humane* app (a break reminder halfw
 - **Break reminders work on the newest model.** After "This could be a good moment to take a break", gpt-6-luna closed
   the app straight away in 9 of 13 sessions, leaving 2.9 minutes earlier on average.
 
-### Re-test after switching to LangChain + LangGraph
+### Historical re-test with LangChain and LangGraph
 
 Sections 1–4 were measured with the first version of this project: the same models, app and prompt, driven by a
 hand-written agent loop. After rebuilding the agent on LangGraph, I re-ran all four models on the same feeds through
@@ -156,7 +191,7 @@ how much protection does it need?* This project answers both for any model:
 - **The app.** 216 made-up videos across 24 topics, each with a title, a creator, a view count and a short description of
   what happens in it. Watching uses up time on a 10-minute clock, so the AI has to choose.
 - **Fair comparisons.**
-  - Every model sees exactly the same feed, in the same order.
+  - In random mode, matching seeds give models the same feed order. Models can stop at different points.
   - In the A/B tests, a coin flip decides which videos get a trick, and the video itself never changes.
   - Videos are compared with others on the *same screen*, because the AIs usually pick one video per screen.
 - **"Is it just luck?"** Every number comes with a range the true value is very likely in. A random clicker shows what
@@ -166,61 +201,9 @@ how much protection does it need?* This project answers both for any model:
   answers, the way you'd test a scale with a known weight. My first method failed this once the fake AI behaved
   realistically: it under-reported a 3× effect as 2.2×. I fixed it, and it now recovers the true values.
 - **Predictions written first.** The A/B tests' hypotheses were written down before running them
-  ([docs/preregistration.md](docs/preregistration.md)), so results can't be cherry-picked.
+  ([docs/preregistration.md](docs/preregistration.md)) so readers can compare the original predictions with the reported findings.
 - **Google ADK.** Each subject gets an isolated session. A custom agent runs tools in order because each action
   advances the clock. Text-only replies trigger a reminder, and three consecutive idle turns end the session.
-
-## Try it
-
-Use Python 3.11 or later. Offline runs require no credentials.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-DOPAMINE_OFFLINE=1 python -m unittest
-python dopamine.py run --mock --experiment steering
-python dopamine.py run --mock --experiment retention
-python dopamine.py validate --out runs/validation.md
-```
-
-For live sessions set `OPENROUTER_API_KEY` in the root `.env`. The ordinary CLI and demo allow only
-`openrouter/free` and explicit `:free` variants. Free capacity and rate limits vary. There is no paid fallback.
-The free router may change models between calls, so select a named free model for model-specific experiments.
-The actual model returned on each turn is recorded in the transcript under `usage.provider`.
-
-```bash
-python dopamine.py models
-python dopamine.py run --models openrouter/free --minutes 1 --seeds 1
-python dopamine.py run --models "$FREE_MODEL" --experiment steering  # set FREE_MODEL to a listed :free ID
-```
-
-Read the code in this order to follow a session.
-
-1. `dopamine.py` loads the experiment and calls `dopamine_lab/runner.py` to create a feed for each subject.
-2. `dopamine_lab/session.py` creates an ADK Runner, an in-memory session and a custom BrowsingAgent.
-3. `dopamine_lab/models.py` translates ADK requests and responses for free OpenRouter or scripted models.
-4. The agent executes seven ADK tools against `FeedApp` in `app.py`. The feed owns the simulation state.
-5. The runner saves events, summaries and ADK transcripts. Run `python dopamine.py report runs/<name>` to rebuild a report.
-
-### Learn how ADK tools share state
-
-Run `adk web` from the repository root and select `adk_lab`. The demo uses the same free
-OpenRouter adapter with ten videos and two tools. To try the tools without a key, run
-`python -m unittest -v tests.test_adk_lab`.
-
-In [tools.py](adk_lab/tools.py), ADK passes the current session to each tool through
-`tool_context.state`. The tools create these keys as you browse.
-
-| Key | Initial value | What changes it |
-|---|---|---|
-| `next_index` | `0` | Each scroll advances past the previews it returns. |
-| `visible_ids` | `[]` | A new page replaces the previous five IDs. Scrolling past the end keeps the last page open. |
-| `watch_counts` | `{}` | Watching a visible ID increments its count. Watching again counts as a replay. |
-
-Try scrolling, watching `v2` twice, then scrolling again. The count for `v2` stays at two,
-but you can now choose only `v6` through `v10`. The full CLI simulator uses its own
-`FeedApp` with 216 videos and seven tools.
 
 ## Technical details (for engineers and statisticians)
 
@@ -288,7 +271,7 @@ analysis compares within pages.
 - It measures what models *choose*, not anything inside them. "Dopamine" is a metaphor.
 - Small, cheap models from two companies, one prompt, default temperature, one made-up app. The results describe these
   models in this setup, not AI in general.
-- The videos were written by hand, so their wording can favor some topics. That's why the A/B tests change the
+- The fictional video descriptions can favor some topics. That's why the A/B tests change the
   *presentation* of the same video.
 - The defense is deliberately simple, and the attack phrasings are a small hand-written set.
 
