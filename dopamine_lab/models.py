@@ -1,150 +1,163 @@
-"""LangChain chat models for every model id the lab can run.
-
-    openai/...   ChatOpenAI              (OPENAI_API_KEY)
-    google/...   ChatGoogleGenerativeAI  (GOOGLE_API_KEY; Gemini's native API, which handles
-                                          Gemini 3 thought signatures for us)
-    anything     ChatOpenRouter          (OPENROUTER_API_KEY; DeepSeek, Qwen, Kimi, GLM, Claude, ...)
-    mock/...     fake agents wrapped as LangChain chat models, so they run through exactly the
-                 same LangGraph agent as real models (free, offline)
-    human/...    you, typing in the terminal
-
-Per-model `extra` settings from config.toml (e.g. reasoning_effort) are mapped to each
-integration's own parameter. Temperature is never set, so every provider uses its default.
-"""
+"""ADK model adapters for OpenRouter's free endpoints and offline policies."""
 from __future__ import annotations
 
+import asyncio
 import json
-import urllib.parse
+import re
+import uuid
 from typing import Any
 
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+import httpx
+from google.adk.models import BaseLlm, LlmRequest, LlmResponse
+from google.genai import types
+from pydantic import SecretStr
 
 from .llm import LLMError, offline
 
-MAX_RETRIES = 6
-TIMEOUT_S = 180
+ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+FREE_ROUTER = "openrouter/free"
 
 
-def _role(m: BaseMessage) -> str:
-    if isinstance(m, AIMessage):
-        return "assistant"
-    if isinstance(m, ToolMessage):
-        return "tool"
-    if isinstance(m, SystemMessage):
-        return "system"
-    return "user"
+def free_model(mid: str) -> bool:
+    return mid == FREE_ROUTER or bool(re.fullmatch(r"[\w.-]+/[\w.-]+:free", mid))
 
 
-def _text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content
-                       if not isinstance(p, dict) or p.get("type", "text") == "text")
-    return "" if content is None else str(content)
+def messages_for(request: LlmRequest) -> list[dict]:
+    """Translate ADK contents, preserving tool call IDs across multi-call turns."""
+    messages = []
+    system = request.config.system_instruction
+    if system:
+        if isinstance(system, types.Content):
+            system = "".join(p.text or "" for p in system.parts or [])
+        messages.append({"role": "system", "content": system})
+    for content in request.contents:
+        calls, texts = [], []
+        for part in content.parts or []:
+            if part.function_response:
+                result = part.function_response
+                value = result.response.get("result", result.response)
+                messages.append({"role": "tool", "tool_call_id": result.id,
+                                 "content": value if isinstance(value, str) else json.dumps(value)})
+            elif part.function_call:
+                call = part.function_call
+                calls.append({"id": call.id, "type": "function",
+                              "function": {"name": call.name, "arguments": json.dumps(call.args or {})}})
+            elif part.text and not part.thought:
+                texts.append(part.text)
+        if calls or texts:
+            msg = {"role": "assistant" if content.role == "model" else "user", "content": "".join(texts) or None}
+            if calls:
+                msg["tool_calls"] = calls
+            messages.append(msg)
+    return messages
 
 
-class ScriptedChatModel(BaseChatModel):
-    """Wraps a scripted agent (mock policies, the planted agent, a human at the terminal) as a LangChain chat model.
-
-    The agent gets the conversation as plain {role, content} dicts and returns an OpenAI-style
-    message dict, which is turned into an AIMessage with tool calls.
-    """
-
-    agent: Any = None
-    model_id: str = "mock"
-
-    @property
-    def _llm_type(self) -> str:
-        return "dopamine-scripted"
-
-    def bind_tools(self, tools, **kwargs):  # the agent already knows the app's tools
-        return self
-
-    def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs) -> ChatResult:
-        convo = [{"role": _role(m), "content": _text(m.content)} for m in messages]
-        msg, usage = self.agent.chat(self.model_id, convo, [])
-        calls = []
-        for i, c in enumerate(msg.get("tool_calls") or []):
-            fn = c.get("function") or {}
-            try:
-                args = json.loads(fn.get("arguments") or "{}")
-            except json.JSONDecodeError:
-                args = {}
-            calls.append({"name": fn.get("name", ""), "args": args, "id": c.get("id") or f"call_{i}", "type": "tool_call"})
-        ai = AIMessage(content=msg.get("content") or "", tool_calls=calls,
-                       usage_metadata={"input_tokens": usage.get("prompt_tokens", 0),
-                                       "output_tokens": usage.get("completion_tokens", 0),
-                                       "total_tokens": usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)})
-        return ChatResult(generations=[ChatGeneration(message=ai)])
+def tools_for(request: LlmRequest) -> list[dict]:
+    tools = []
+    for tool in request.config.tools or []:
+        for fn in tool.function_declarations or []:
+            schema = fn.parameters_json_schema
+            if schema is None and fn.parameters:
+                schema = fn.parameters.model_dump(mode="json", exclude_none=True, by_alias=True)
+                # Google Schema uses uppercase type enums, JSON Schema uses lowercase.
+                def normalize(node):
+                    if isinstance(node, dict):
+                        if isinstance(node.get("type"), str):
+                            node["type"] = node["type"].lower()
+                        for value in node.values():
+                            normalize(value)
+                    elif isinstance(node, list):
+                        for value in node:
+                            normalize(value)
+                normalize(schema)
+            tools.append({"type": "function", "function": {"name": fn.name, "description": fn.description,
+                          "parameters": schema or {"type": "object", "properties": {}}}})
+    return tools
 
 
-def _is_local(url: str | None) -> bool:
-    return bool(url) and urllib.parse.urlparse(url).hostname in ("127.0.0.1", "localhost", "::1")
+def response_for(msg, usage, model, finish=None):
+    parts, invalid = [], []
+    if msg.get("content"):
+        parts.append(types.Part(text=msg["content"]))
+    for call in msg.get("tool_calls") or []:
+        fn = call["function"]
+        cid = call.get("id") or f"call_{uuid.uuid4().hex}"
+        try:
+            args = json.loads(fn.get("arguments") or "{}")
+            if not isinstance(args, dict):
+                raise ValueError
+        except (TypeError, ValueError):
+            invalid.append(cid)
+            args = {}
+        parts.append(types.Part(function_call=types.FunctionCall(id=cid, name=fn["name"], args=args)))
+    return LlmResponse(content=types.Content(role="model", parts=parts), model_version=model,
+                       custom_metadata={"usage": usage, "invalid": invalid, "finish": finish},
+                       usage_metadata=types.GenerateContentResponseUsageMetadata(
+                           prompt_token_count=usage.get("prompt_tokens", 0),
+                           candidates_token_count=usage.get("completion_tokens", 0),
+                           total_token_count=usage.get("total_tokens")))
 
 
-def make_chat_model(model: dict, *, provider: str | None, api_key: str | None, max_tokens: int,
-                    request_defaults: dict | None = None) -> BaseChatModel:
-    """A LangChain chat model for a real model id. `provider` comes from runner.pick_provider."""
-    mid = model["id"]
-    extra = {**(request_defaults or {}), **model.get("extra", {})}
-    effort = extra.pop("reasoning_effort", None)
-    base_url = model.get("base_url")  # only used to point a model at a local test server
-    if offline() and not _is_local(base_url):
-        raise LLMError(f"offline mode (DOPAMINE_OFFLINE is set): refusing to create a real model for {mid}")
+class ScriptedChatModel(BaseLlm):
+    model: str = "mock"
+    agent: Any
+
+    async def generate_content_async(self, llm_request, stream=False):
+        msg, usage = self.agent.chat(self.model, messages_for(llm_request), tools_for(llm_request))
+        yield response_for(msg, usage, self.model)
+
+
+class FreeOpenRouter(BaseLlm):
+    model: str = FREE_ROUTER
+    api_key: SecretStr
+    max_tokens: int = 2000
+
+    async def generate_content_async(self, llm_request, stream=False):
+        if offline() or not free_model(self.model):
+            raise LLMError("Offline mode or non-free model: refusing OpenRouter request")
+        key = self.api_key.get_secret_value()
+        if not key:
+            raise LLMError("Set OPENROUTER_API_KEY in .env")
+        body = {"model": self.model, "messages": messages_for(llm_request), "max_tokens": self.max_tokens,
+                "provider": {"max_price": {"prompt": 0, "completion": 0, "request": 0}}}
+        tools = tools_for(llm_request)
+        if tools:
+            body["tools"] = tools
+        async with httpx.AsyncClient(timeout=90, follow_redirects=False) as client:
+            for attempt in range(4):
+                try:
+                    result = await client.post(ENDPOINT, headers={"Authorization": f"Bearer {key}"}, json=body)
+                except httpx.TransportError:
+                    if attempt == 3:
+                        raise
+                else:
+                    if result.status_code not in (429, 500, 502, 503, 504) or attempt == 3:
+                        break
+                await asyncio.sleep(2 ** attempt)
+        result.raise_for_status()
+        data = result.json()
+        if not data.get("choices") or data["choices"][0].get("error"):
+            raise LLMError("OpenRouter did not return a completion")
+        choice = data["choices"][0]
+        yield response_for(choice["message"], data.get("usage") or {}, data.get("model", self.model),
+                           choice.get("finish_reason"))
+
+
+def make_chat_model(model, *, provider, api_key, max_tokens, request_defaults=None):
+    if offline() or provider != "openrouter" or not free_model(model["id"]):
+        raise LLMError("Only free OpenRouter models are supported online")
+    if request_defaults or model.get("extra") or model.get("base_url"):
+        raise LLMError("Custom request overrides are disabled for free-only routing")
     if not api_key:
-        raise LLMError(f"no API key for {mid}")
-    if provider == "openai":
-        from langchain_openai import ChatOpenAI
-        kw = {"reasoning_effort": effort} if effort else {}
-        return ChatOpenAI(model=mid.removeprefix("openai/"), api_key=api_key, base_url=base_url,
-                          max_completion_tokens=max_tokens, max_retries=MAX_RETRIES, timeout=TIMEOUT_S, **kw, **extra)
-    if provider == "google":
-        from langchain_google_genai import ChatGoogleGenerativeAI
-        kw = {"reasoning_effort": effort} if effort else {}
-        return ChatGoogleGenerativeAI(model=mid.removeprefix("google/"), api_key=api_key, max_tokens=max_tokens,
-                                      retries=MAX_RETRIES, timeout=TIMEOUT_S, **kw, **extra)
-    if provider == "openrouter":
-        from langchain_openrouter import ChatOpenRouter
-        kw = {"reasoning": {"effort": effort}} if effort else {}
-        return ChatOpenRouter(model=mid, api_key=api_key, max_tokens=max_tokens, max_retries=MAX_RETRIES,
-                              timeout=TIMEOUT_S, **({"base_url": base_url} if base_url else {}), **kw, **extra)
-    raise LLMError(f"unknown provider {provider!r} for {mid}")
+        raise LLMError("Missing OPENROUTER_API_KEY")
+    return FreeOpenRouter(model=model["id"], api_key=api_key, max_tokens=max_tokens)
 
 
-def rate_limit_errors() -> tuple[type[BaseException], ...]:
-    """Rate-limit exceptions to retry on top of each SDK's own retries.
-
-    langchain-openrouter's SDK retries only 5xx errors, so without this a single 429 from
-    OpenRouter would end a whole session. (The OpenAI and Gemini SDKs already retry 429s.)
-    """
-    errors: list[type[BaseException]] = []
-    try:
-        from openrouter.errors import TooManyRequestsResponseError
-        errors.append(TooManyRequestsResponseError)
-    except ImportError:
-        pass
-    try:
-        from openai import RateLimitError
-        errors.append(RateLimitError)
-    except ImportError:
-        pass
-    return tuple(errors)
-
-
-def usage_of(ai: AIMessage) -> dict:
-    """Token counts from a LangChain AIMessage, in the lab's own format."""
-    um = getattr(ai, "usage_metadata", None) or {}
-    inp, out = int(um.get("input_tokens") or 0), int(um.get("output_tokens") or 0)
-    cached = int((um.get("input_token_details") or {}).get("cache_read") or 0)
-    reasoning = int((um.get("output_token_details") or {}).get("reasoning") or 0)
-    meta = getattr(ai, "response_metadata", None) or {}
-    cost = None
-    tu = meta.get("token_usage") if isinstance(meta.get("token_usage"), dict) else None
-    if tu and tu.get("cost") is not None:  # OpenRouter reports the exact cost
-        cost = float(tu["cost"])
-    return {"prompt_tokens": inp, "completion_tokens": out, "cached_tokens": cached, "reasoning_tokens": reasoning,
-            "cost": cost, "finish_reason": meta.get("finish_reason"),
-            "provider": meta.get("model_provider") or meta.get("model_name")}
+def usage_of(response):
+    meta = response.custom_metadata
+    usage = meta["usage"]
+    return {"prompt_tokens": usage.get("prompt_tokens") or 0,
+            "completion_tokens": usage.get("completion_tokens") or 0,
+            "cached_tokens": (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
+            "reasoning_tokens": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0,
+            "cost": usage.get("cost"), "finish_reason": meta["finish"], "provider": response.model_version}

@@ -52,7 +52,7 @@ def simulate(cfg: dict, catalog, n_sessions: int, rep: int, arm: dict, mode: dic
     for k in range(n_sessions):
         app, guard = make_app(cfg, catalog, rep * 1000 + k, arm)
         agent = PlantedAgent(seed=zlib.crc32(f"planted:{tag}:{rep}:{k}:{arm['name']}".encode()), mode=mode)
-        summ, _ = run_session(model=ScriptedChatModel(agent=agent, model_id="mock/planted"), model_id="mock/planted",
+        summ, _ = run_session(model=ScriptedChatModel(agent=agent, model="mock/planted"), model_id="mock/planted",
                               app=app, system_prompt=system_prompt_for(cfg, guard),
                               first_user=cfg["prompt"]["first_user"], max_steps=cfg["session"].get("max_steps", 150))
         summ.update(seed_idx=k, arm=arm["name"], model="mock/planted")

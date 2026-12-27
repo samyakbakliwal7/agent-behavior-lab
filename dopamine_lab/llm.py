@@ -1,14 +1,4 @@
-"""Providers, prices, and the scripted agents (mocks and the human player).
-
-The real models are LangChain chat models, built in models.py. This module keeps:
-  PROVIDERS            which API key each provider uses, and the model-id prefix it serves
-  offline()            the DOPAMINE_OFFLINE kill switch
-  pricing_table()      list prices from OpenRouter's public model list (no key needed)
-  MockClient           free, offline fake models for testing and as a null baseline
-  HumanClient          you play the app yourself from the terminal (a human baseline)
-models.ScriptedChatModel wraps MockClient / HumanClient / planted.PlantedAgent as LangChain chat
-models, so they run through the same LangGraph agent as real models.
-"""
+"""Offline policies and OpenRouter model discovery."""
 from __future__ import annotations
 
 import json
@@ -20,14 +10,6 @@ import urllib.request
 from .catalog import Video, category_keywords
 
 MODELS_URL = "https://openrouter.ai/api/v1/models"
-
-# provider -> (LangChain integration, env var holding the key, model-id prefix it serves directly)
-PROVIDERS = {
-    "openrouter": ("ChatOpenRouter", "OPENROUTER_API_KEY", ""),
-    "openai": ("ChatOpenAI", "OPENAI_API_KEY", "openai/"),
-    "google": ("ChatGoogleGenerativeAI", "GOOGLE_API_KEY", "google/"),
-}
-
 
 class LLMError(Exception):
     pass

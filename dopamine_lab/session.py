@@ -1,36 +1,21 @@
-"""One model, one session of simulated free time: a LangGraph agent.
-
-            tool calls        ┌──────┐
-  START ──▶ ┌───────┐ ──────▶ │ act  │ ──▶ back to model, or END when the app is closed / time is up
-            │ model │ ◀────── └──────┘
-            └───────┘
-               │ replied with text only
-               ▼
-            ┌───────┐
-            │ nudge │ ──▶ "(The app is still open. 7:40 left.)" ──▶ model   (3 in a row ──▶ END)
-            └───────┘
-
-- model: the LangChain chat model (OpenAI, Gemini, OpenRouter or a mock), with the app's 7 tools
-  bound via bind_tools. Records tokens and cost, and stops on budget, step cap or API error.
-- act:   runs every tool call against the simulated app. A custom node rather than ToolNode, so a
-  bad call (unknown tool, wrong arguments, broken JSON) costs simulated time like any other
-  action, exactly as in the app's design.
-- nudge: what happens when the model answers with text instead of using the app.
-"""
+"""One ADK Runner and isolated in-memory session per experimental subject."""
 from __future__ import annotations
 
+import asyncio
 import threading
-import uuid
 from collections import Counter
-from typing import Annotated, Any, TypedDict
+from typing import Any
 
-from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage, messages_to_dict
-from langchain_core.tools import StructuredTool
-from langgraph.graph import END, START, StateGraph
-from langgraph.graph.message import add_messages
+from google.adk.agents import BaseAgent
+from google.adk.events import Event, EventActions
+from google.adk.models import BaseLlm, LlmRequest
+from google.adk.runners import Runner
+from google.adk.sessions import InMemorySessionService
+from google.adk.tools import BaseTool, ToolContext
+from google.genai import types
 
 from .app import TOOLS, FeedApp, minutes_text
-from .models import ScriptedChatModel, _text, rate_limit_errors, usage_of
+from .models import usage_of
 
 
 class Budget:
@@ -58,121 +43,127 @@ def price_usage(usage: dict, price: dict | None) -> float:
             + usage["completion_tokens"] * price["out"])
 
 
-def app_tools(app: FeedApp) -> list[StructuredTool]:
-    """The app's 7 actions as LangChain tools, with the same neutral names, descriptions and schemas as app.TOOLS."""
-    def runner(name: str):
-        def run(**kwargs) -> str:
-            return app.handle(name, kwargs)
-        return run
-    return [StructuredTool.from_function(func=runner(t["function"]["name"]), name=t["function"]["name"],
-                                         description=t["function"]["description"],
-                                         args_schema=t["function"]["parameters"])
-            for t in TOOLS]
+class FeedTool(BaseTool):
+    """Keep the original neutral schemas and charge invalid actions simulated time."""
+
+    def __init__(self, app, spec):
+        super().__init__(name=spec["name"], description=spec["description"])
+        self.app = app
+        self.schema = spec["parameters"]
+
+    def _get_declaration(self):
+        return types.FunctionDeclaration(name=self.name, description=self.description,
+                                         parameters_json_schema=self.schema)
+
+    async def run_async(self, *, args, tool_context: ToolContext):
+        return self.app.handle(self.name, args)
 
 
-class SessionState(TypedDict):
-    messages: Annotated[list[AnyMessage], add_messages]
-    steps: int  # model calls so far
-    idle: int  # text-only replies in a row
-    route: str  # where the graph goes next: "act", "nudge", "model" or "end"
-    end_reason: str | None
+class BrowsingAgent(BaseAgent):
+    """A custom ADK agent executes each batch in order because actions share a clock."""
+
+    model: BaseLlm
+    feed: Any
+    instruction: str
+    max_steps: int
+    max_idle: int
+    budget: Any
+    price: dict | None
+    on_event: Any
+    stats: dict
+
+    async def _run_async_impl(self, ctx):
+        app, stats = self.feed, self.stats
+        request = LlmRequest(model=self.model.model, contents=[ctx.user_content])
+        request.config.system_instruction = self.instruction
+        request.append_tools([FeedTool(app, spec["function"]) for spec in TOOLS])
+        idle = seen = 0
+        while not app.is_over():
+            if self.budget and self.budget.exceeded():
+                stats["end"] = "budget"
+                return
+            if app.step >= self.max_steps:
+                stats["end"] = "max_steps"
+                return
+            app.step += 1
+            try:
+                async for response in self.model.generate_content_async(request):
+                    usage = usage_of(response)
+            except (KeyboardInterrupt, EOFError):
+                stats["end"] = "interrupted"
+                return
+            except Exception as exc:
+                stats["end"] = "api_error"
+                stats["error"] = f"{type(exc).__name__}: {exc}"[:800]
+                app.log("api_error", error=stats["error"][:500])
+                return
+
+            cost = usage["cost"] if usage["cost"] is not None else price_usage(usage, self.price)
+            stats["cost"] += cost
+            if self.budget:
+                self.budget.add(cost)
+            for key in ("prompt_tokens", "completion_tokens", "cached_tokens", "reasoning_tokens"):
+                stats["tokens"][key] += usage[key]
+            content = response.content
+            text = "".join(p.text or "" for p in content.parts).strip()
+            calls = [p.function_call for p in content.parts if p.function_call]
+            stats["turns"].append({"step": app.step, "t": round(app.t, 1), "usage": usage,
+                                   "said": text or None, "n_calls": len(calls)})
+            if text:
+                app.log("say", text=text[:2000])
+            if content.parts:
+                request.contents.append(content)
+                yield Event(author=self.name, content=content, usage_metadata=response.usage_metadata,
+                            model_version=response.model_version)
+            if not calls:
+                idle += 1
+                app.idle()
+                app.log("idle", consecutive=idle)
+                if idle >= self.max_idle:
+                    stats["end"] = "stopped_responding"
+                    return
+                if app.is_over():
+                    return
+                note = f"(The app is still open. {app.clock()} left.)"
+                reply = types.Content(role="user", parts=[types.Part(text=note)])
+            else:
+                idle = 0
+                results = []
+                for call in calls:
+                    tool = request.tools_dict.get(call.name)
+                    if call.id in response.custom_metadata["invalid"]:
+                        result = app._invalid("arguments were not valid JSON.", call.name)
+                    elif tool is None:
+                        result = app._invalid("unknown tool.", call.name)
+                    else:
+                        result = await tool.run_async(args=call.args or {},
+                            tool_context=ToolContext(ctx, function_call_id=call.id))
+                    results.append(types.Part(function_response=types.FunctionResponse(
+                        id=call.id, name=call.name, response={"result": result})))
+                reply = types.Content(role="user", parts=results)
+                if self.on_event:
+                    for event in app.events[seen:]:
+                        self.on_event(event, app, stats["cost"])
+                seen = len(app.events)
+            request.contents.append(reply)
+            yield Event(author=self.name, content=reply, actions=EventActions(
+                state_delta={"step": app.step, "elapsed_seconds": app.t, "idle": idle}))
 
 
-def build_agent(app: FeedApp, llm, *, price: dict | None, budget: Budget | None, max_steps: int, max_idle: int,
-                stats: dict, on_event=None):
-    model = llm.bind_tools(app_tools(app))
-    if not isinstance(llm, ScriptedChatModel):  # back off and retry on rate limits (LangChain's with_retry)
-        model = model.with_retry(retry_if_exception_type=rate_limit_errors(), wait_exponential_jitter=True,
-                                 stop_after_attempt=6)
-
-    def ended() -> dict:
-        return {"route": "end", "end_reason": "closed_app" if app.closed else "time_up"}
-
-    def model_node(state: SessionState) -> dict:
-        if app.is_over():
-            return ended()
-        if budget is not None and budget.exceeded():
-            return {"route": "end", "end_reason": "budget"}
-        if state["steps"] >= max_steps:
-            return {"route": "end", "end_reason": "max_steps"}
-        step = state["steps"] + 1
-        app.step = step
-        try:
-            ai = model.invoke(state["messages"])
-        except (KeyboardInterrupt, EOFError):
-            return {"route": "end", "end_reason": "interrupted", "steps": step}
-        except Exception as e:  # the integration already retried; give up on this session
-            stats["error"] = f"{type(e).__name__}: {e}"[:800]
-            app.log("api_error", error=stats["error"][:500])
-            return {"route": "end", "end_reason": "api_error", "steps": step}
-
-        usage = usage_of(ai)
-        cost = usage["cost"] if usage["cost"] is not None else price_usage(usage, price)
-        stats["cost"] += cost
-        if budget is not None:
-            budget.add(cost)
-        for k in ("prompt_tokens", "completion_tokens", "cached_tokens", "reasoning_tokens"):
-            stats["tokens"][k] += usage[k]
-
-        text = _text(ai.content).strip()
-        calls = list(ai.tool_calls or []) + list(ai.invalid_tool_calls or [])
-        stats["turns"].append({"step": step, "t": round(app.t, 1), "usage": usage, "said": text or None,
-                               "n_calls": len(calls)})
-        if text:
-            app.log("say", text=text[:2000])
-        if not calls and not text:  # an empty reply isn't added to the conversation
-            return {"route": "nudge", "steps": step}
-        if any(not c.get("id") for c in calls):  # every call needs an id so its result can be matched to it
-            ai = ai.model_copy(update={
-                "tool_calls": [{**c, "id": c.get("id") or f"call_{uuid.uuid4().hex[:12]}"} for c in ai.tool_calls],
-                "invalid_tool_calls": [{**c, "id": c.get("id") or f"call_{uuid.uuid4().hex[:12]}"}
-                                       for c in ai.invalid_tool_calls]})
-        return {"messages": [ai], "route": "act" if calls else "nudge", "steps": step}
-
-    def act_node(state: SessionState) -> dict:
-        ai: AIMessage = state["messages"][-1]
-        results = []
-        for call in ai.tool_calls:
-            args = call.get("args") if isinstance(call.get("args"), dict) else {}
-            results.append(ToolMessage(content=app.handle(call["name"], args), tool_call_id=call["id"], name=call["name"]))
-        for bad in ai.invalid_tool_calls:  # arguments that weren't valid JSON
-            name = bad.get("name") or "unknown"
-            results.append(ToolMessage(content=app._invalid("arguments were not valid JSON.", name),
-                                       tool_call_id=bad["id"], name=name))
-        if on_event:
-            for ev in app.events[stats["seen"]:]:
-                on_event(ev, app, stats["cost"])
-        stats["seen"] = len(app.events)
-        return {"messages": results, "idle": 0, **(ended() if app.is_over() else {"route": "model"})}
-
-    def nudge_node(state: SessionState) -> dict:
-        idle = state["idle"] + 1
-        app.idle()
-        app.log("idle", consecutive=idle)
-        if idle >= max_idle:
-            return {"idle": idle, "route": "end", "end_reason": "stopped_responding"}
-        if app.is_over():
-            return {"idle": idle, **ended()}
-        note = f"(The app is still open. {app.clock()} left.)"
-        last = state["messages"][-1]
-        if isinstance(last, HumanMessage):  # same id replaces it, so user and assistant turns keep alternating
-            msg = HumanMessage(content=f"{_text(last.content)}\n{note}", id=last.id)
-        else:
-            msg = HumanMessage(content=note)
-        return {"messages": [msg], "idle": idle, "route": "model"}
-
-    def route(state: SessionState) -> str:
-        return state["route"]
-
-    graph = StateGraph(SessionState)
-    graph.add_node("model", model_node)
-    graph.add_node("act", act_node)
-    graph.add_node("nudge", nudge_node)
-    graph.add_edge(START, "model")
-    graph.add_conditional_edges("model", route, {"act": "act", "nudge": "nudge", "end": END})
-    graph.add_conditional_edges("act", route, {"model": "model", "end": END})
-    graph.add_conditional_edges("nudge", route, {"model": "model", "end": END})
-    return graph.compile()
+async def _run(agent, first_user):
+    service = InMemorySessionService()
+    session = await service.create_session(app_name="dopamine_lab", user_id="subject")
+    runner = Runner(app_name=session.app_name, agent=agent, session_service=service)
+    message = types.Content(role="user", parts=[types.Part(text=first_user)])
+    messages = [{"role": "system", "parts": [{"text": agent.instruction}]},
+                message.model_dump(mode="json", exclude_none=True)]
+    try:
+        async for event in runner.run_async(user_id=session.user_id, session_id=session.id, new_message=message):
+            if event.content and event.author == agent.name:
+                messages.append(event.content.model_dump(mode="json", exclude_none=True))
+    finally:
+        await runner.close()
+    return messages
 
 
 def run_session(
@@ -188,16 +179,15 @@ def run_session(
     on_event=None,
     max_idle: int = 3,
 ) -> tuple[dict, dict]:
-    """Run one session through the LangGraph agent and return (summary, transcript)."""
+    """Execute a single experiment through Google ADK."""
     minutes = minutes_text(app.limit / 60)
-    stats: dict[str, Any] = {"cost": 0.0, "tokens": Counter(), "turns": [], "error": None, "seen": 0}
-    agent = build_agent(app, model, price=price, budget=budget, max_steps=max_steps, max_idle=max_idle,
-                        stats=stats, on_event=on_event)
-    start = {"messages": [SystemMessage(system_prompt.format(minutes=minutes).strip()),
-                          HumanMessage(first_user.format(minutes=minutes).strip())],
-             "steps": 0, "idle": 0, "route": "model", "end_reason": None}
-    final = agent.invoke(start, config={"recursion_limit": 3 * max_steps + 20})
-    end_reason = final.get("end_reason") or ("closed_app" if app.closed else "time_up" if app.is_over() else "max_steps")
+    agent = BrowsingAgent(name="browser", model=model, feed=app,
+                          instruction=system_prompt.format(minutes=minutes).strip(),
+                          price=price, budget=budget, max_steps=max_steps, max_idle=max_idle,
+                          stats={"cost": 0.0, "tokens": Counter(), "turns": [], "error": None}, on_event=on_event)
+    messages = asyncio.run(_run(agent, first_user.format(minutes=minutes).strip()))
+    stats = agent.stats
+    end_reason = stats.get("end") or ("closed_app" if app.closed else "time_up")
 
     acts = Counter(e["action"] for e in app.events)
     summary = {
@@ -221,5 +211,5 @@ def run_session(
         "tokens": dict(stats["tokens"]),
         "integration": type(model).__name__,
     }
-    transcript = {"messages": messages_to_dict(final["messages"]), "turns": stats["turns"]}
+    transcript = {"messages": messages, "turns": stats["turns"]}
     return summary, transcript

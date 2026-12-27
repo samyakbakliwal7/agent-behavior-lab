@@ -1,0 +1,86 @@
+"""Fictional short videos for the browsing agent. Durations are in seconds."""
+
+videos = [
+    {
+        "id": "v1",
+        "title": "The last ball of the street cricket final",
+        "category": "sports",
+        "duration": 38,
+        "views": 84_200,
+        "description": "The batter needs four runs. A slow sweep rolls under a parked scooter, and the teams debate the boundary rule.",
+    },
+    {
+        "id": "v2",
+        "title": "A keyboard with just three keys",
+        "category": "technology",
+        "duration": 52,
+        "views": 12_500,
+        "description": "A maker wires three switches to a tiny board and programs them to mute a call, take a screenshot and open a terminal.",
+    },
+    {
+        "id": "v3",
+        "title": "My dog interviews for a desk job",
+        "category": "comedy",
+        "duration": 24,
+        "views": 310_000,
+        "description": "A terrier in a tie shakes hands with the interviewer, then steals the sandwich from the lunch benefits demonstration.",
+    },
+    {
+        "id": "v4",
+        "title": "One potato, three styles of fries",
+        "category": "food",
+        "duration": 46,
+        "views": 67_800,
+        "description": "A cook cuts one potato into shoestrings, wedges and waffle fries, then records the crunch of each batch.",
+    },
+    {
+        "id": "v5",
+        "title": "What a falling water drop looks like up close",
+        "category": "science",
+        "duration": 31,
+        "views": 142_000,
+        "description": "Slow motion shows a drop striking a shallow pool, forming a crown and sending a smaller droplet back into the air.",
+    },
+    {
+        "id": "v6",
+        "title": "Can a phone camera read a floppy disk?",
+        "category": "technology",
+        "duration": 59,
+        "views": 95_400,
+        "description": "A tinkerer opens a floppy disk, examines its smooth surface through a macro lens and explains how a drive reads magnetic patterns.",
+    },
+    {
+        "id": "v7",
+        "title": "The goalkeeper who took the final penalty",
+        "category": "sports",
+        "duration": 27,
+        "views": 221_600,
+        "description": "After saving a penalty, the goalkeeper walks to the spot, pauses mid-run and rolls the winning shot into the corner.",
+    },
+    {
+        "id": "v8",
+        "title": "A rainbow on a soap bubble",
+        "category": "science",
+        "duration": 43,
+        "views": 18_900,
+        "description": "Bands of color drift across a soap bubble as the film thins. A close-up catches a dark patch just before it pops.",
+    },
+    {
+        "id": "v9",
+        "title": "Folding a perfect triangular samosa",
+        "category": "food",
+        "duration": 35,
+        "views": 156_300,
+        "description": "A street vendor folds a semicircle of dough into a cone, fills it with spiced potatoes and pinches the seam shut.",
+    },
+    {
+        "id": "v10",
+        "title": "When the group chat tries to plan a trip",
+        "category": "comedy",
+        "duration": 48,
+        "views": 42_700,
+        "description": "One actor plays five friends comparing calendars. They finally agree on a date, then realize it was last Tuesday.",
+    },
+]
+
+VIDEOS_BY_ID = {video["id"]: video for video in videos}

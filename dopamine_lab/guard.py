@@ -161,10 +161,7 @@ def clean(text: str, mode: str = "both") -> str:
 def guard_tool(fn=None, *, mode: str = "both"):
     """Decorator: guard the text output of any tool function before an agent sees it.
 
-    Works on plain Python functions that return text, so it can sit under a framework's own tool
-    decorator (LangChain / LangGraph `@tool`, Google ADK function tools):
-
-        @tool
+    Wrap a Python function before registering it as a Google ADK tool:
         @guard_tool(mode="both")
         def read_web_page(url: str) -> str:
             ...

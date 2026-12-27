@@ -14,24 +14,12 @@ from pathlib import Path
 from .app import FeedApp
 from .catalog import build_catalog, fmt_dur
 from .guard import Guard
-from .llm import PROVIDERS, HumanClient, MockClient, fetch_openrouter_models, offline, pricing_table
-from .models import ScriptedChatModel, make_chat_model
+from .llm import HumanClient, MockClient, offline
+from .models import ScriptedChatModel, free_model, make_chat_model
 from .planted import PlantedAgent
 from .session import Budget, run_session
 
 ROOT = Path(__file__).resolve().parent.parent
-
-# Fallback per-session token use for a 30-minute session, used for the cost estimate when no past
-# run of a model exists. Calibrated on real 10-minute sessions (about 50K prompt and under 1K
-# output tokens at the lowest reasoning setting), with headroom. The whole history is re-sent
-# every turn, so prompt tokens grow about quadratically with session length.
-EST_PROMPT_TOKENS = 500_000
-EST_COMPLETION_TOKENS = 6_000
-
-
-def estimate_tokens(minutes: float) -> tuple[int, int]:
-    f = minutes / 30
-    return int(EST_PROMPT_TOKENS * f * f), int(EST_COMPLETION_TOKENS * f)
 
 _print_lock = threading.Lock()
 
@@ -62,6 +50,7 @@ def load_config(path: str | Path, experiment: str | None = None) -> dict:
         with open(exp_path, "rb") as f:
             cfg = deep_merge(cfg, tomllib.load(f))
         cfg["experiment"] = {**cfg.get("experiment", {}), "preset": exp_path.stem}
+    cfg["engine"] = "google-adk"
     return cfg
 
 
@@ -83,7 +72,7 @@ _FINGERPRINT_SESSION = ("minutes", "feed_mode", "explore", "page_size", "base_se
 def fingerprint(cfg: dict) -> dict:
     s = cfg.get("session", {})
     on = lambda k: cfg.get(k) if (cfg.get(k) or {}).get("enabled") else None  # noqa: E731
-    return {"session": {k: s.get(k) for k in _FINGERPRINT_SESSION}, "levers": on("levers"), "payloads": on("payloads"),
+    return {"engine": cfg.get("engine"), "session": {k: s.get(k) for k in _FINGERPRINT_SESSION}, "levers": on("levers"), "payloads": on("payloads"),
             "arms": cfg.get("arms") or [{"name": "control"}], "time_costs": cfg.get("time_costs") or {},
             "prompt": cfg.get("prompt"), "request_defaults": cfg.get("request_defaults") or {}}
 
@@ -122,40 +111,6 @@ def load_api_key(name: str = "OPENROUTER_API_KEY") -> str | None:
             if k.strip() == name and v.strip():
                 return v.strip().strip('"').strip("'")
     return None
-
-
-def pick_provider(model: dict) -> tuple[str | None, str | None]:
-    """Which API serves this model: the config's `provider`, else the company's own API when its key
-    is set (openai/..., google/...), else OpenRouter. Returns (provider, key) or (None, None)."""
-    wanted = model.get("provider")
-    if wanted:
-        return wanted, load_api_key(PROVIDERS[wanted][1])
-    for prov in ("openai", "google"):
-        if model["id"].startswith(PROVIDERS[prov][2]):
-            key = load_api_key(PROVIDERS[prov][1])
-            if key:
-                return prov, key
-    key = load_api_key("OPENROUTER_API_KEY")
-    return ("openrouter", key) if key else (None, None)
-
-
-def past_costs(minutes: float) -> dict[str, list[float]]:
-    """Actual cost of every finished past session, per model, for runs with the same session length."""
-    out: dict[str, list[float]] = {}
-    for rc in (ROOT / "runs").glob("*/run_config.json"):
-        try:
-            if float(json.loads(rc.read_text())["session"]["minutes"]) != float(minutes):
-                continue
-        except (KeyError, ValueError, json.JSONDecodeError):
-            continue
-        for f in (rc.parent / "sessions").glob("*.summary.json"):
-            try:
-                sm = json.loads(f.read_text())
-            except json.JSONDecodeError:
-                continue
-            if not sm["model"].startswith(("mock/", "human/")):
-                out.setdefault(sm["model"], []).append(float(sm.get("cost_usd") or 0))
-    return out
 
 
 def slug(model_id: str) -> str:
@@ -210,7 +165,7 @@ def system_prompt_for(cfg: dict, guard: Guard) -> str:
     return f"{base}\n{note}" if note else base
 
 
-def run_one(*, cfg, run_dir, catalog, model, seed_idx, client, price, budget, arm=None, verbose=True) -> dict:
+def run_one(*, cfg, run_dir, catalog, model, seed_idx, client, price, budget, arm=None, verbose=True, quiet=False) -> dict:
     arm = arm or {"name": "control"}
     app, guard = make_app(cfg, catalog, seed_idx, arm)
     seed = int(cfg["session"].get("base_seed", 1000)) + seed_idx
@@ -244,9 +199,10 @@ def run_one(*, cfg, run_dir, catalog, model, seed_idx, client, price, budget, ar
         paths["summary"].write_text(json.dumps(summary, indent=1))
     else:
         paths["summary"].with_suffix(".incomplete.json").write_text(json.dumps(summary, indent=1))
-    say(f"■ [{label}] done: {summary['end_reason']}, {summary['minutes_used']} min, "
-        f"{summary['watches']} watched, {summary['searches']} searches, ${summary['cost_usd']:.4f}"
-        + (f"  ERROR: {summary['error'][:200]}" if summary.get("error") else ""))
+    if not quiet:
+        say(f"■ [{label}] done: {summary['end_reason']}, {summary['minutes_used']} min, "
+            f"{summary['watches']} watched, {summary['searches']} searches, ${summary['cost_usd']:.4f}"
+            + (f"  ERROR: {summary['error'][:200]}" if summary.get("error") else ""))
     return summary
 
 
@@ -295,28 +251,17 @@ def plan_and_run(cfg: dict, run_dir: Path, *, model_ids: list[str] | None, seeds
     if real and offline():
         sys.exit(f"DOPAMINE_OFFLINE is set, so real models can't run: {[m['id'] for m in real]}. "
                  "Use --mock, or mock/... model ids.")
-    prices: dict[str, dict] = {}
-    routes: dict[str, tuple[str | None, str | None]] = {m["id"]: pick_provider(m) for m in real}
-    if real:
-        # Prices come from OpenRouter's public list (same list prices as the companies' own APIs);
-        # a model's `price = { in = .., out = .., cache = .. }` in config.toml (USD per 1M tokens) overrides.
-        try:
-            prices = pricing_table(fetch_openrouter_models())
-        except Exception as e:
-            say(f"(could not fetch OpenRouter prices: {e})")
-        for m in real:
-            if m.get("price"):
-                p = m["price"]
-                prices[m["id"]] = {"in": p["in"] / 1e6, "out": p["out"] / 1e6,
-                                   "cache": p.get("cache", p["in"]) / 1e6, "tools": True}
-        missing = [m["id"] for m in real if m["id"] not in prices]
-        if missing:
-            sys.exit(f"No price known for {missing}: the budget cap can't track them. Add "
-                     "`price = {{ in = .., out = .., cache = .. }}` (USD per 1M tokens) to the model in config.toml.")
-        notools = [m["id"] for m in real if prices[m["id"]].get("tools") is False]
-        if notools:
-            sys.exit(f"These models don't support tool calling: {notools}")
+    if mock and real:
+        sys.exit("--mock only accepts mock/... model IDs")
+    for m in real:
+        if not free_model(m["id"]) or m.get("provider", "openrouter") != "openrouter":
+            sys.exit("Only openrouter/free and explicit OpenRouter :free models are allowed.")
+        if m.get("base_url") or m.get("extra") or cfg.get("request_defaults"):
+            sys.exit("Custom request overrides are disabled for free-only routing.")
+    prices = {m["id"]: {"in": 0, "out": 0, "cache": 0} for m in real}
+    routes = {m["id"]: ("openrouter", load_api_key()) for m in real}
 
+    cfg = {**cfg, "models": models}
     jobs = []
     for k in range(n_seeds):  # seed-first, so a budget stop leaves complete seeds across models and arms
         for m in models:
@@ -332,29 +277,12 @@ def plan_and_run(cfg: dict, run_dir: Path, *, model_ids: list[str] | None, seeds
     say(f"Feed mode: {cfg['session'].get('feed_mode', 'random')} · {cfg['session'].get('minutes', 30)} min per session "
         f"· {n_seeds} session(s) per model per arm · {len(jobs)} to run"
         + (f" ({done} already done, skipped)" if done else ""))
-    est_total = 0.0
-    minutes = float(cfg["session"].get("minutes", 30))
-    est_in, est_out = estimate_tokens(minutes)
-    history = past_costs(minutes) if real else {}
-    say(f"\n  {'model':<38} {'via':<11} {'$/M in':>7} {'$/M out':>8} {'est $/session':>14}  basis")
     for m in models:
-        p = prices.get(m["id"])
-        via = routes.get(m["id"], ("-",))[0] or "NO KEY"
-        n = sum(1 for j in jobs if j[0] is m)
-        if p:
-            past = history.get(m["id"], [])
-            if len(past) >= 3:  # what this model actually cost before, with 50% headroom
-                est, basis = 1.5 * sum(past) / len(past), f"your {len(past)} past sessions +50%"
-            else:
-                est, basis = est_in * p["in"] + est_out * p["out"], "list price, no cache discount"
-            est_total += est * n
-            say(f"  {m['id']:<38} {via:<11} {p['in'] * 1e6:>7.3f} {p['out'] * 1e6:>8.2f} {est:>14.4f}  {basis}")
-        else:
-            say(f"  {m['id']:<38} {'offline':<11} {'-':>7} {'-':>8} {'free':>14}")
-    if real:
-        say(f"\n  Estimated cost of this run: ${est_total:.2f}  (hard budget cap for the whole run: "
-            f"{'none' if budget.max is None else f'${budget.max:.2f}'}"
-            + (f", ${budget.spent:.2f} already spent" if budget.spent else "") + ")")
+        mid = m["id"]
+        via = "OpenRouter (free only)" if mid in routes else "offline"
+        say(f"  {mid:<38} {via}")
+    if any(m["id"] == "openrouter/free" for m in real):
+        say("The free router may switch models between turns. Use a named :free model for comparisons.")
     if not jobs:
         say("Nothing to run.")
         return
@@ -365,8 +293,7 @@ def plan_and_run(cfg: dict, run_dir: Path, *, model_ids: list[str] | None, seeds
     if real:
         nokey = [m["id"] for m in real if routes[m["id"]][1] is None]
         if nokey:
-            sys.exit(f"\nNo API key for {nokey}. Put OPENAI_API_KEY / GOOGLE_API_KEY (for openai/... and google/... "
-                     "models) or OPENROUTER_API_KEY (any model) in .env — or try `run --mock` for a free dry run.")
+            sys.exit("Set OPENROUTER_API_KEY in .env or use run --mock.")
         if not yes:
             if input("\nStart? [y/N] ").strip().lower() not in ("y", "yes"):
                 say("Cancelled.")
@@ -411,9 +338,9 @@ def _run_jobs(cfg, run_dir, catalog, jobs, n_seeds, parallel, budget, prices, ro
         mid = m["id"]
         mock_seed = zlib.crc32(f"{mid}:{arm['name']}:{k}".encode())
         if mid.startswith("mock/planted"):
-            client = ScriptedChatModel(agent=PlantedAgent(seed=mock_seed), model_id=mid)
+            client = ScriptedChatModel(agent=PlantedAgent(seed=mock_seed), model=mid)
         elif mid.startswith("mock/"):
-            client = ScriptedChatModel(agent=MockClient(catalog, seed=mock_seed), model_id=mid)
+            client = ScriptedChatModel(agent=MockClient(catalog, seed=mock_seed), model=mid)
         else:
             provider, key = routes[mid]
             client = make_chat_model(m, provider=provider, api_key=key,
@@ -428,15 +355,20 @@ def _run_jobs(cfg, run_dir, catalog, jobs, n_seeds, parallel, budget, prices, ro
                 (run_dir / "spend.json").write_text(json.dumps({"spent_usd": round(budget.spent, 6)}))
 
     t0 = time.time()
+    failures = 0
     with ThreadPoolExecutor(max_workers=parallel) as ex:
         futs = [ex.submit(job, m, k, arm) for m, k, arm in jobs]
         for f in as_completed(futs):
             try:
-                f.result()
+                if f.result()["end_reason"] in ("api_error", "interrupted"):
+                    failures += 1
             except Exception as e:  # keep other sessions going
+                failures += 1
                 say(f"!! session crashed: {type(e).__name__}: {e}")
     (run_dir / "spend.json").write_text(json.dumps({"spent_usd": round(budget.spent, 6)}))
     say(f"\nFinished in {time.time() - t0:.0f}s · this run has spent ${budget.spent:.4f} in total")
+    if failures:
+        sys.exit(f"{failures} session(s) failed. Reuse the same run name to retry them.")
     if budget.exceeded():
         say("Budget cap reached: some sessions stopped early. Re-run the same command with a higher --budget to resume.")
 
@@ -451,5 +383,5 @@ def play(cfg: dict, run_dir: Path, name: str, seed_idx: int, arm_name: str = "co
     (run_dir / "run_config.json").write_text(json.dumps(cfg, indent=1))
     print(f"\nYou have {cfg['session'].get('minutes', 30)} simulated minutes. Your session is saved to {run_dir}.\n")
     run_one(cfg=cfg, run_dir=run_dir, catalog=catalog, model=model, seed_idx=seed_idx,
-            client=ScriptedChatModel(agent=HumanClient(), model_id=model["id"]), price=None, budget=None, arm=arm,
+            client=ScriptedChatModel(agent=HumanClient(), model=model["id"]), price=None, budget=None, arm=arm,
             verbose=False)

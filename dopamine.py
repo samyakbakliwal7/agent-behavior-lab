@@ -11,7 +11,7 @@
   python3 dopamine.py scorecard                     plain-language risk report card per model, from finished runs
   python3 dopamine.py report runs/<name>            rebuild the HTML report + CSVs
   python3 dopamine.py play [--experiment retention --arm hooked]   scroll the app yourself
-  python3 dopamine.py models                        cheapest tool-capable models per company + prices
+  python3 dopamine.py models                        free tool-capable OpenRouter models
   python3 dopamine.py catalog                       what's in the video catalog
 
 Set DOPAMINE_OFFLINE=1 to guarantee nothing calls a paid API.
@@ -67,19 +67,17 @@ def cmd_play(a):
 def cmd_models(a):
     from dopamine_lab.llm import fetch_openrouter_models, pricing_table
 
-    cfg = runner.load_config(a.config)
-    configured = {m["id"]: m.get("enabled", True) for m in cfg["models"]}
+    from dopamine_lab.models import FREE_ROUTER, free_model
+
+    print(FREE_ROUTER, "(automatic free model selection)")
     table = pricing_table(fetch_openrouter_models())
-    by_co: dict[str, list] = {}
-    for mid, p in table.items():
-        if not p["tools"] or p["in"] <= 0 or ":" in mid or mid.startswith("~"):
-            continue
-        by_co.setdefault(mid.split("/")[0], []).append((p["in"] * 1e6, p["out"] * 1e6, mid))
-    print(f"{'company':<20} {'model':<46} {'$/M in':>8} {'$/M out':>8}")
-    for co in sorted(by_co):
-        for pin, pout, mid in sorted(by_co[co])[: a.top]:
-            flag = {True: "  ✓ enabled", False: "  (in config, off)"}.get(configured.get(mid), "")
-            print(f"{co:<20} {mid:<46} {pin:>8.3f} {pout:>8.2f}{flag}")
+    counts = Counter()
+    for mid, price in sorted(table.items()):
+        company = mid.split("/")[0]
+        if mid != FREE_ROUTER and free_model(mid) and price["tools"] and price["in"] == price["out"] == 0:
+            if counts[company] < a.top:
+                print(mid)
+                counts[company] += 1
 
 
 def cmd_validate(a):
@@ -178,7 +176,7 @@ def main():
     sc.add_argument("--out", default=str(ROOT / "docs" / "results" / "scorecard.md"))
     sc.set_defaults(fn=cmd_scorecard)
 
-    m = sub.add_parser("models", help="list cheap tool-capable models on OpenRouter")
+    m = sub.add_parser("models", help="list free tool-capable models on OpenRouter")
     m.add_argument("--top", type=int, default=3)
     m.set_defaults(fn=cmd_models)
 

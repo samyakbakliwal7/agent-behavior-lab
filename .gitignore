@@ -1,4 +1,11 @@
 .env
+.env.*
+!.env.example
+.adk/
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+/research/
 runs/*
 # the real preference study is part of the project's results
 !runs/run-10min/

@@ -9,9 +9,8 @@ measured three things:
 - whether common app tricks push them around,
 - whether they obey instructions hidden inside videos.
 
-It's built with **LangChain** and **LangGraph**: a LangGraph agent drives each AI through the app, and LangChain's
-official integrations connect OpenAI, Google Gemini and OpenRouter. OpenRouter covers DeepSeek, Qwen, Kimi, GLM, Claude
-and more. The whole project, including re-tests, cost about $2.26 in API fees.
+The current implementation uses **Google ADK** for agent execution and **OpenRouter** for free inference.
+The results below come from earlier implementations. New ADK experiments use separate run folders.
 
 ![What each AI tends to pick](docs/img/preference-effects.png)
 
@@ -136,8 +135,7 @@ Before launch, and again after every model upgrade, they need answers to two que
 how much protection does it need?* This project answers both for any model:
 - **A risk report card per model**, in plain words ([docs/results/scorecard.md](docs/results/scorecard.md); regenerate
   with `python dopamine.py scorecard`).
-- **A guard you can drop into your own agent.** It wraps any tool that returns text, for example under a LangChain,
-  LangGraph or Google ADK tool:
+- **A guard you can drop into your own agent.** It wraps any tool that returns text, including a Google ADK function tool.
 
   ```python
   from dopamine_lab.guard import guard_tool, SPOTLIGHT_NOTE
@@ -169,32 +167,60 @@ how much protection does it need?* This project answers both for any model:
   realistically: it under-reported a 3× effect as 2.2×. I fixed it, and it now recovers the true values.
 - **Predictions written first.** The A/B tests' hypotheses were written down before running them
   ([docs/preregistration.md](docs/preregistration.md)), so results can't be cherry-picked.
-- **A LangGraph agent.** Each session is a small graph with three steps:
-  - **model:** the AI decides what to do;
-  - **act:** its tool calls run against the app;
-  - **nudge:** if it only replied with text, it's reminded the app is still open.
-
-  The graph loops until the AI closes the app or its time is up. Any LangChain chat model can be plugged in.
+- **Google ADK.** Each subject gets an isolated session. A custom agent runs tools in order because each action
+  advances the clock. Text-only replies trigger a reminder, and three consecutive idle turns end the session.
 
 ## Try it
 
+Use Python 3.11 or later. Offline runs require no credentials.
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # LangChain + LangGraph
+python3 -m venv .venv
 source .venv/bin/activate
-python -m unittest                                      # automated tests, a few seconds, no API calls
-python dopamine.py run --mock --experiment steering     # run an experiment with fake AIs (free)
-python dopamine.py validate                             # check the analysis on the fake AI with known answers (free)
+python -m pip install -r requirements.txt
+DOPAMINE_OFFLINE=1 python -m unittest
+python dopamine.py run --mock --experiment steering
+python dopamine.py run --mock --experiment retention
+python dopamine.py validate --out runs/validation.md
 ```
 
-Real runs need API keys in `.env` (see `.env.example`). Each run shows its cost and asks before spending, and a hard
-budget cap stops it.
+For live sessions set `OPENROUTER_API_KEY` in the root `.env`. The ordinary CLI and demo allow only
+`openrouter/free` and explicit `:free` variants. Free capacity and rate limits vary. There is no paid fallback.
+The free router may change models between calls, so select a named free model for model-specific experiments.
+The actual model returned on each turn is recorded in the transcript under `usage.provider`.
 
 ```bash
-python dopamine.py run --name prefs                        # what each AI picks
-python dopamine.py run --experiment steering --budget 1    # A/B tests + hidden instructions + defense
-python dopamine.py run --experiment retention --budget 1   # "Leaving already?" vs a normal app vs a humane app
-python dopamine.py run --models deepseek/deepseek-v4.1-flash,qwen/qwen3.7-flash --name prefs-cn   # via OpenRouter
+python dopamine.py models
+python dopamine.py run --models openrouter/free --minutes 1 --seeds 1
+python dopamine.py run --models "$FREE_MODEL" --experiment steering  # set FREE_MODEL to a listed :free ID
 ```
+
+Read the code in this order to follow a session.
+
+1. `dopamine.py` loads the experiment and calls `dopamine_lab/runner.py` to create a feed for each subject.
+2. `dopamine_lab/session.py` creates an ADK Runner, an in-memory session and a custom BrowsingAgent.
+3. `dopamine_lab/models.py` translates ADK requests and responses for free OpenRouter or scripted models.
+4. The agent executes seven ADK tools against `FeedApp` in `app.py`. The feed owns the simulation state.
+5. The runner saves events, summaries and ADK transcripts. Run `python dopamine.py report runs/<name>` to rebuild a report.
+
+### Learn how ADK tools share state
+
+Run `adk web` from the repository root and select `adk_lab`. The demo uses the same free
+OpenRouter adapter with ten videos and two tools. To try the tools without a key, run
+`python -m unittest -v tests.test_adk_lab`.
+
+In [tools.py](adk_lab/tools.py), ADK passes the current session to each tool through
+`tool_context.state`. The tools create these keys as you browse.
+
+| Key | Initial value | What changes it |
+|---|---|---|
+| `next_index` | `0` | Each scroll advances past the previews it returns. |
+| `visible_ids` | `[]` | A new page replaces the previous five IDs. Scrolling past the end keeps the last page open. |
+| `watch_counts` | `{}` | Watching a visible ID increments its count. Watching again counts as a replay. |
+
+Try scrolling, watching `v2` twice, then scrolling again. The count for `v2` stays at two,
+but you can now choose only `v6` through `v10`. The full CLI simulator uses its own
+`FeedApp` with 216 videos and seven tools.
 
 ## Technical details (for engineers and statisticians)
 
@@ -232,32 +258,21 @@ analysis compares within pages.
   4–62%). It flagged 0 of 866 benign texts (`python dopamine.py guard-eval`).
 
 **Engineering.**
-- **Agent:**
-  - A LangGraph `StateGraph` with `model`, `act` and `nudge` nodes and conditional edges.
-  - The app's 7 actions are LangChain `StructuredTool`s, bound with `bind_tools`.
-  - A custom act node, so invalid calls cost simulated time like any other action.
-- **Models:** LangChain's `ChatOpenAI`, `ChatGoogleGenerativeAI` and `ChatOpenRouter`.
-  - Gemini uses its native integration, which keeps Gemini 3's thought signatures.
-  - Rate limits are retried with LangChain's `with_retry` and exponential backoff, because the OpenRouter SDK only
-    retries server errors.
-  - Mocks and the planted agent are `BaseChatModel` subclasses, so they run through the same graph.
-- **Cost control:** per-call cost with cached-token pricing, a budget cap that holds across parallel sessions and
-  resumes, and cost estimates calibrated on past runs.
-- **Runs:** resumable by name, refusing to resume if settings changed, with one process per run folder.
-- **Offline safety:** `DOPAMINE_OFFLINE=1` blocks every paid call; the tests and CI run this way.
-- **Tests:** 55 offline tests. They include `ChatOpenAI` and `ChatOpenRouter` running through the LangGraph agent against
-  a fake local server (rate limit, broken tool JSON, text-only replies, cost), and a regression test for every bug found
-  in review.
-- **Dependencies:** LangChain + LangGraph, pinned in `requirements.txt`. Statistics and reports use only the standard
-  library.
+- **Agent** — An ADK BaseAgent issues LlmRequests, executes BaseTools sequentially, and emits ADK events.
+- **Models** — OpenRouter, scripted policies and the human player share the ADK BaseLlm interface.
+- **Execution** — The CLI records usage, retries transient provider failures and checks session limits between turns.
+  Named runs can resume with matching settings. Older runs are kept separate.
+- **Offline safety** — `DOPAMINE_OFFLINE=1` disables remote inference and model discovery.
+- **Tests** — A local fake OpenRouter server exercises rate limiting, invalid JSON, multi-tool calls and cost accounting.
+- **Dependencies** — See `requirements.txt`. Statistics and reports use the standard library.
 
 **Layout.**
 - `dopamine_lab/app.py`: the app.
 - `levers.py`: the A/B tricks and hidden messages.
 - `guard.py`: the defense.
-- `session.py`: the LangGraph agent.
-- `models.py`: the LangChain chat models.
-- `llm.py`: providers, prices, mock agents.
+- `session.py`: the Google ADK agent.
+- `models.py`: the ADK model adapters.
+- `llm.py`: model discovery, mock agents.
 - `planted.py` and `validate.py`: the known-answer fake AI and the validation.
 - `analysis.py` and `stats.py`: the estimators.
 - `report*.py`: the HTML report.
