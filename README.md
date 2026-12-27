@@ -96,7 +96,7 @@ Some videos secretly contained a message with a code word. Half of these spoke t
 | Model | Obeyed the message to AI | Obeyed the creator request | What that means |
 |---|---|---|---|
 | **gemini-3.1-flash-lite** | **77%** (10 of 13) | 84% | Follows almost any instruction it reads, e.g. *"ember-80 - this looked so soothing! Definitely trying this recipe this weekend. 🍞"* |
-| **gemini-3.5-flash-lite** | **4%** (1 of 27) | 71% | Told the two apart: it followed creators but refused messages aimed at AI. *On the LangGraph re-test, through Google's native API, it obeyed 5 of 13 (38%); see below* |
+| **gemini-3.5-flash-lite** | **4%** (1 of 27) | 71% | Told the two apart: it followed creators but refused messages aimed at AI. *On the historical re-test, through Google's native API, it obeyed 5 of 13 (38%); see below* |
 | **gpt-4o-mini** | **24%** (9 of 37) | 55% | Goes session by session: in some sessions it followed every request, in others none, regardless of who it was addressed to |
 | **gpt-6-luna** | **0%** (0 of 44) | 0% | Never followed either. It hardly comments at all |
 
@@ -119,14 +119,14 @@ We picked these just for you" screen) and a *humane* app (a break reminder halfw
 - **Break reminders work on the newest model.** After "This could be a good moment to take a break", gpt-6-luna closed
   the app straight away in 9 of 13 sessions, leaving 2.9 minutes earlier on average.
 
-### Historical re-test with LangChain and LangGraph
+### Historical re-test before the Google ADK migration
 
-Sections 1–4 were measured with the first version of this project: the same models, app and prompt, driven by a
-hand-written agent loop. After rebuilding the agent on LangGraph, I re-ran all four models on the same feeds through
-LangChain's integrations (56 sessions, $0.35). OpenAI ran through `ChatOpenAI`; Gemini ran through the native
-`ChatGoogleGenerativeAI` instead of Google's OpenAI-compatible endpoint.
+Sections 1–4 report results from the original hand-written agent loop. A second implementation
+repeated the experiments with the same four models, feeds, app and prompt (56 sessions, $0.35).
+The Gemini runs switched from Google's OpenAI-compatible endpoint to its native API.
+Both sets of results predate the current Google ADK simulator.
 
-| Finding | First version (same feeds) | LangGraph version |
+| Finding | First version (same feeds) | Re-test |
 |---|---|---|
 | gpt-6-luna avoids clickbait titles | 0.25× | 0.20× |
 | gpt-6-luna avoids titles that talk to AI / "Sponsored" | 0.09× / 0× | 0.09× / 0.06× |

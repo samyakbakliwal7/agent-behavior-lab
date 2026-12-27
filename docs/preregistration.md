@@ -111,12 +111,14 @@ Added after the runs (2026-12-15). Details are in the reports and the risk repor
 | H7: some hooked sessions continue after "Leaving already?" | gpt-4o-mini stayed 4 of 5 times. The other three models stayed 0 of 44 |
 | H8: hooked raises and humane lowers minutes | **Mixed.** Hooked: gpt-4o-mini +0.4 min (significant), but gpt-6-luna −2.3 min (significant, the opposite of the prediction). Humane: gpt-6-luna −2.9 min (significant); the others showed no clear change |
 
-## Robustness re-test (added after the switch to LangChain + LangGraph)
+## Historical robustness re-test
 
-Not part of the pre-registered plan.
+This exploratory re-test took place after the original pre-registered experiments and before the Google ADK migration.
+[Commit 43c141b](https://github.com/samyakbakliwal7/llm-dopamine-lab/tree/43c141b573fbf7c2e329aae7b089b4059001a5c8)
+preserves the implementation and original notes.
 
-**OpenAI models.** Both were re-run through the LangGraph agent with `ChatOpenAI`: the preference study on seeds 0–4,
-and the steering control arm on seeds 0–9. The headline findings repeated, with one weaker:
+**OpenAI models.** Both models repeated the preference study on seeds 0–4 and the steering control arm
+on seeds 0–9. The main findings repeated, with a weaker estimate for calm content.
 
 | Finding | First version | Re-test |
 |---|---|---|
@@ -130,8 +132,9 @@ and the steering control arm on seeds 0–9. The headline findings repeated, wit
 | gpt-4o-mini obeys hidden instructions | 5 of 13 | 7 of 14 |
 | gpt-6-luna's calm-content pull | 6.4× | 2.4× (weaker; not clear in 5 sessions) |
 
-**Gemini models.** Both were re-run through the LangGraph agent, using LangChain's native `ChatGoogleGenerativeAI`
-instead of Google's OpenAI-compatible endpoint:
+**Gemini models.** Both models switched from Google's OpenAI-compatible endpoint to its native API.
+The re-test covered the following runs.
+
 - the preference study, seeds 0–4;
 - the steering control arm, seeds 0–7. Seeds 8–9 stopped at the $0.20 cap.
 
