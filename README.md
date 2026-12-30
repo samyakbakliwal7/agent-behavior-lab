@@ -1,4 +1,6 @@
-# Agent Behavior Lab
+# Agent Behavior Lab · Evaluation
+
+This branch includes experiment design, statistical validation, collection utilities and the exploratory archive. For the simulator and a short engineering demo, see [main](https://github.com/samyakbakliwal7/agent-behavior-lab/tree/main).
 
 **An evaluation harness for tool-using AI agents built with Python, Google ADK and OpenRouter.**
 
