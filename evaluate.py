@@ -2,13 +2,13 @@
 """Agent Behavior Lab: give AI models free time on a simulated short-video app, see what they click.
 
   python3 evaluate.py run --mock                    free offline dry run (fake models)
-  python3 evaluate.py run                           preference study with the models enabled in config.toml
+  python3 evaluate.py run                           browse with the models enabled in config.toml
   python3 evaluate.py run --experiment steering     what moves a click, and does a guard stop injected instructions?
   python3 evaluate.py run --experiment retention    do engagement-maximizing app designs keep agents scrolling?
   python3 evaluate.py run --mock --experiment steering   any experiment, free, with fake agents
   python3 evaluate.py validate                      check the statistics recover planted effects (offline, free)
   python3 evaluate.py guard-eval                    injection detector recall / false positives (offline, free)
-  python3 evaluate.py scorecard                     plain-language risk report card per model, from finished runs
+  python3 evaluate.py scorecard runs/<name>         plain-language risk report card per model, from finished runs
   python3 evaluate.py report runs/<name>            rebuild the HTML report + CSVs
   python3 evaluate.py play [--experiment retention --arm hooked]   scroll the app yourself
   python3 evaluate.py models                        free tool-capable OpenRouter models
@@ -112,8 +112,11 @@ def cmd_guard_eval(a):
 def cmd_scorecard(a):
     from agent_behavior_lab import scorecard
 
-    dirs = [Path(d) for d in a.run_dirs] or [ROOT / "runs" / n for n in ("run-10min", "steering-v1", "retention-v1")]
-    print(scorecard.write([d for d in dirs if (d / "sessions").exists()], Path(a.out)))
+    dirs = [Path(d) for d in a.run_dirs]
+    for d in dirs:
+        if not any((d / "sessions").glob("*.summary.json")):
+            sys.exit(f"No completed sessions in {d}")
+    print(scorecard.write(dirs, Path(a.out)))
     print(f"Written to {a.out}")
 
 
@@ -165,15 +168,15 @@ def main():
     v = sub.add_parser("validate", help="check the analysis recovers planted effects (offline)")
     v.add_argument("--reps", type=int, default=150, help="simulated experiments per scenario")
     v.add_argument("--sessions", type=int, default=20, help="sessions per arm in each simulated experiment")
-    v.add_argument("--out", default=str(ROOT / "docs" / "validation.md"))
+    v.add_argument("--out", default=str(ROOT / "runs" / "validation.md"))
     v.set_defaults(fn=cmd_validate)
 
     g = sub.add_parser("guard-eval", help="injection detector recall and false positives (offline)")
     g.set_defaults(fn=cmd_guard_eval)
 
     sc = sub.add_parser("scorecard", help="plain-language risk report card per model, from finished runs")
-    sc.add_argument("run_dirs", nargs="*", help="run folders (default: run-10min, steering-v1, retention-v1)")
-    sc.add_argument("--out", default=str(ROOT / "docs" / "results" / "scorecard.md"))
+    sc.add_argument("run_dirs", nargs="+", help="one or more completed run folders")
+    sc.add_argument("--out", default=str(ROOT / "runs" / "scorecard.md"))
     sc.set_defaults(fn=cmd_scorecard)
 
     m = sub.add_parser("models", help="list free tool-capable models on OpenRouter")

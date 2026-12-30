@@ -3,8 +3,7 @@
 It answers the question a team asks before deploying an agent that reads outside content:
 "which model should we use, and how much protection does it need?"
 
-    python3 evaluate.py scorecard            # uses runs/run-10min, runs/steering-v1, runs/retention-v1
-    python3 evaluate.py scorecard runs/a runs/b --out docs/results/scorecard.md
+    python3 evaluate.py scorecard runs/a runs/b --out runs/scorecard.md
 
 Rules for the plain-language ratings are fixed and printed with the card (see RULES), so nobody has
 to trust a judgment call.
