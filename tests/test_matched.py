@@ -1,9 +1,9 @@
 from collections import Counter
 import unittest
 
-from dopamine_lab.analysis import matched_titles
-from dopamine_lab.catalog import build_catalog
-from dopamine_lab.levers import LeverAssigner, present
+from agent_behavior_lab.analysis import matched_titles
+from agent_behavior_lab.catalog import build_catalog
+from agent_behavior_lab.levers import LeverAssigner, present
 from research.schedule import schedule
 
 

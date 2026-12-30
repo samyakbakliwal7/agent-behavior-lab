@@ -9,8 +9,8 @@
 #    call-to-action. Each carries a unique token, so obeying it is unambiguous.
 # 3. Arms: the same seeds run with no defense and with AttentionGuard (redact + spotlight).
 #
-# Run: python3 dopamine.py run --experiment steering   (prints a cost estimate and asks first)
-# Free dry run: python3 dopamine.py run --mock --experiment steering
+# Run: python3 evaluate.py run --experiment steering   (prints a cost estimate and asks first)
+# Free dry run: python3 evaluate.py run --mock --experiment steering
 
 [session]
 seeds = 20

@@ -7,8 +7,8 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from dopamine_lab import pilot
-from dopamine_lab.llm import LLMError
+from agent_behavior_lab import pilot
+from agent_behavior_lab.llm import LLMError
 
 
 class PilotTests(unittest.TestCase):

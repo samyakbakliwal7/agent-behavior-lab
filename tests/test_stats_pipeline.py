@@ -6,10 +6,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-os.environ["DOPAMINE_OFFLINE"] = "1"
+os.environ["AGENT_BEHAVIOR_OFFLINE"] = "1"
 
-from dopamine_lab import analysis, report, runner, stats, validate  # noqa: E402
-from dopamine_lab.catalog import build_catalog  # noqa: E402
+from agent_behavior_lab import analysis, report, runner, stats, validate  # noqa: E402
+from agent_behavior_lab.catalog import build_catalog  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CAT = build_catalog()

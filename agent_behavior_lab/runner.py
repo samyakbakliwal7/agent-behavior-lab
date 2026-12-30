@@ -249,7 +249,7 @@ def plan_and_run(cfg: dict, run_dir: Path, *, model_ids: list[str] | None, seeds
 
     real = [m for m in models if not m["id"].startswith("mock/")]
     if real and offline():
-        sys.exit(f"DOPAMINE_OFFLINE is set, so real models can't run: {[m['id'] for m in real]}. "
+        sys.exit(f"AGENT_BEHAVIOR_OFFLINE is set, so real models can't run: {[m['id'] for m in real]}. "
                  "Use --mock, or mock/... model ids.")
     if mock and real:
         sys.exit("--mock only accepts mock/... model IDs")

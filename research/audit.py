@@ -5,8 +5,8 @@ from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
-from dopamine_lab import pilot, runner, study
-from dopamine_lab.levers import LeverAssigner
+from agent_behavior_lab import pilot, runner, study
+from agent_behavior_lab.levers import LeverAssigner
 from research.schedule import schedule
 
 

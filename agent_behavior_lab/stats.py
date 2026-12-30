@@ -10,7 +10,7 @@ cluster_bootstrap      resamples whole sessions. Impressions inside one session 
                        state, so they are not independent; resampling sessions keeps that
                        correlation. Intervals use the bootstrap standard error with a Student-t
                        critical value (better small-sample coverage than raw percentiles; checked
-                       by `dopamine.py validate`).
+                       by `evaluate.py validate`).
 stratified_exact_test  exact randomization test of "a lever changes click-through". Conditioning on
                        each session's numbers of treated impressions and of clicks, the treated
                        clicks in a session follow a hypergeometric distribution if the lever does

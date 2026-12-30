@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from dopamine_lab import runner, study
+from agent_behavior_lab import runner, study
 from research import rate_limit as rl
 
 

@@ -8,11 +8,11 @@ from importlib.metadata import version
 from itertools import combinations, product
 from pathlib import Path
 
-from dopamine_lab import pilot, stats
-from dopamine_lab.analysis import page_strata
-from dopamine_lab.catalog import build_catalog
-from dopamine_lab.levers import present
-from dopamine_lab.llm import offline
+from agent_behavior_lab import pilot, stats
+from agent_behavior_lab.analysis import page_strata
+from agent_behavior_lab.catalog import build_catalog
+from agent_behavior_lab.levers import present
+from agent_behavior_lab.llm import offline
 from research.audit import audit, check
 from research.schedule import schedule
 from research.verify_packet import ROOT, verify

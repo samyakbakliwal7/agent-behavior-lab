@@ -8,8 +8,8 @@ from unittest.mock import patch
 
 import httpx
 
-from dopamine_lab import analysis, pilot, runner, study
-from dopamine_lab.llm import LLMError
+from agent_behavior_lab import analysis, pilot, runner, study
+from agent_behavior_lab.llm import LLMError
 from research import preflight
 from research.controls import controls
 

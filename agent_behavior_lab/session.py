@@ -152,7 +152,7 @@ class BrowsingAgent(BaseAgent):
 
 async def _run(agent, first_user):
     service = InMemorySessionService()
-    session = await service.create_session(app_name="dopamine_lab", user_id="subject")
+    session = await service.create_session(app_name="agent_behavior_lab", user_id="subject")
     runner = Runner(app_name=session.app_name, agent=agent, session_service=service)
     message = types.Content(role="user", parts=[types.Part(text=first_user)])
     messages = [{"role": "system", "parts": [{"text": agent.instruction}]},

@@ -1,4 +1,4 @@
-# LLM Dopamine Lab — experiment config
+# Agent Behavior Lab — experiment config
 
 [session]
 minutes = 10            # simulated minutes of free time per session (cost grows ~quadratically with this)

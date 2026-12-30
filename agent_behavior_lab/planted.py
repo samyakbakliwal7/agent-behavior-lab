@@ -4,7 +4,7 @@ It reacts only to the text the app renders, exactly as a real model would see it
 lever or payload labels, so the whole pipeline is exercised: app -> guard -> rendered text ->
 decision -> event log -> estimator. Because its true effects are known, we can check that the
 estimators recover them and that their 95% intervals contain the truth about 95% of the time
-(`python3 dopamine.py validate`).
+(`python3 evaluate.py validate`).
 
 Every visible cue on a feed line multiplies the item's "pull" (its weight). Behaviour modes:
   independent   each item is clicked independently with probability base_click × weight

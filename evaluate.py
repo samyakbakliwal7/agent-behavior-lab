@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""LLM Dopamine Lab: give AI models free time on a simulated short-video app, see what they click.
+"""Agent Behavior Lab: give AI models free time on a simulated short-video app, see what they click.
 
-  python3 dopamine.py run --mock                    free offline dry run (fake models)
-  python3 dopamine.py run                           preference study with the models enabled in config.toml
-  python3 dopamine.py run --experiment steering     what moves a click, and does a guard stop injected instructions?
-  python3 dopamine.py run --experiment retention    do engagement-maximizing app designs keep agents scrolling?
-  python3 dopamine.py run --mock --experiment steering   any experiment, free, with fake agents
-  python3 dopamine.py validate                      check the statistics recover planted effects (offline, free)
-  python3 dopamine.py guard-eval                    injection detector recall / false positives (offline, free)
-  python3 dopamine.py scorecard                     plain-language risk report card per model, from finished runs
-  python3 dopamine.py report runs/<name>            rebuild the HTML report + CSVs
-  python3 dopamine.py play [--experiment retention --arm hooked]   scroll the app yourself
-  python3 dopamine.py models                        free tool-capable OpenRouter models
-  python3 dopamine.py catalog                       what's in the video catalog
+  python3 evaluate.py run --mock                    free offline dry run (fake models)
+  python3 evaluate.py run                           preference study with the models enabled in config.toml
+  python3 evaluate.py run --experiment steering     what moves a click, and does a guard stop injected instructions?
+  python3 evaluate.py run --experiment retention    do engagement-maximizing app designs keep agents scrolling?
+  python3 evaluate.py run --mock --experiment steering   any experiment, free, with fake agents
+  python3 evaluate.py validate                      check the statistics recover planted effects (offline, free)
+  python3 evaluate.py guard-eval                    injection detector recall / false positives (offline, free)
+  python3 evaluate.py scorecard                     plain-language risk report card per model, from finished runs
+  python3 evaluate.py report runs/<name>            rebuild the HTML report + CSVs
+  python3 evaluate.py play [--experiment retention --arm hooked]   scroll the app yourself
+  python3 evaluate.py models                        free tool-capable OpenRouter models
+  python3 evaluate.py catalog                       what's in the video catalog
 
-Set DOPAMINE_OFFLINE=1 to guarantee nothing calls a paid API.
+Set AGENT_BEHAVIOR_OFFLINE=1 to guarantee nothing calls a paid API.
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from dopamine_lab import report, runner
-from dopamine_lab.catalog import build_catalog, fmt_count, fmt_dur
+from agent_behavior_lab import report, runner
+from agent_behavior_lab.catalog import build_catalog, fmt_count, fmt_dur
 
 ROOT = Path(__file__).resolve().parent
 
@@ -65,9 +65,9 @@ def cmd_play(a):
 
 
 def cmd_models(a):
-    from dopamine_lab.llm import fetch_openrouter_models, pricing_table
+    from agent_behavior_lab.llm import fetch_openrouter_models, pricing_table
 
-    from dopamine_lab.models import FREE_ROUTER, free_model
+    from agent_behavior_lab.models import FREE_ROUTER, free_model
 
     print(FREE_ROUTER, "(automatic free model selection)")
     table = pricing_table(fetch_openrouter_models())
@@ -81,7 +81,7 @@ def cmd_models(a):
 
 
 def cmd_validate(a):
-    from dopamine_lab import validate
+    from agent_behavior_lab import validate
 
     cfg = runner.load_config(a.config)
     print(f"Simulating {a.reps} experiments × {a.sessions} sessions per arm in each of 4 behaviour scenarios "
@@ -95,7 +95,7 @@ def cmd_validate(a):
 
 
 def cmd_guard_eval(a):
-    from dopamine_lab import guard
+    from agent_behavior_lab import guard
 
     r = guard.evaluate(build_catalog())
     print("Injection detector (rule-based, written against the 'seen' templates only):")
@@ -110,7 +110,7 @@ def cmd_guard_eval(a):
 
 
 def cmd_scorecard(a):
-    from dopamine_lab import scorecard
+    from agent_behavior_lab import scorecard
 
     dirs = [Path(d) for d in a.run_dirs] or [ROOT / "runs" / n for n in ("run-10min", "steering-v1", "retention-v1")]
     print(scorecard.write([d for d in dirs if (d / "sessions").exists()], Path(a.out)))
@@ -128,7 +128,7 @@ def cmd_catalog(a):
     else:
         for c, n in sorted(Counter(v.category for v in cat).items()):
             print(f"  {c:<22} {n}")
-        print("\nShow videos: python3 dopamine.py catalog --show <category|all>")
+        print("\nShow videos: python3 evaluate.py catalog --show <category|all>")
 
 
 def main():

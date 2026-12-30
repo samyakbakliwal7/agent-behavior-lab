@@ -1,6 +1,6 @@
 # Validation: does the analysis recover planted effects?
 
-150 simulated experiments per scenario, each with 20 sessions per arm, run with `mock/planted`: a fake agent whose true susceptibilities are fixed in `dopamine_lab/planted.py`. It sees only the text the app renders, so the whole pipeline is tested end to end. Regenerate with `python3 dopamine.py validate`.
+150 simulated experiments per scenario, each with 20 sessions per arm, run with `mock/planted`: a fake agent whose true susceptibilities are fixed in `agent_behavior_lab/planted.py`. It sees only the text the app renders, so the whole pipeline is tested end to end. Regenerate with `python3 evaluate.py validate`.
 
 "Pull" is the within-page ratio of click chances (Mantel–Haenszel over feed pages). "Coverage" is how often the 95% interval contains the truth; it should be close to 95%. For nulls (the clickbait rewrite, which this agent ignores, and the A/A tests), the last column is the false-positive rate and should be about 5%.
 

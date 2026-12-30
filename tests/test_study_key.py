@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from dopamine_lab.llm import LLMError
+from agent_behavior_lab.llm import LLMError
 from research import study_key
 
 

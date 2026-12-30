@@ -1,4 +1,4 @@
-# LLM Dopamine Lab
+# Agent Behavior Lab
 
 **An evaluation harness for tool-using AI agents built with Python, Google ADK and OpenRouter.**
 
@@ -11,13 +11,16 @@ in an evaluation metric back to a specific tool call.
 
 ## Run offline
 
+Upgrading an existing checkout? The CLI is now `evaluate.py` and the Python package is
+`agent_behavior_lab`. The original offline switch still blocks remote calls.
+
 Use Python 3.11+ from the repository root. The demo uses scripted agents and needs no API key.
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-DOPAMINE_OFFLINE=1 python dopamine.py run --mock --experiment steering --seeds 1 --yes
+AGENT_BEHAVIOR_OFFLINE=1 python evaluate.py run --mock --experiment steering --seeds 1 --yes
 ```
 
 Open the printed `report.html` path. The demo runs five scripted agents with and without
@@ -39,11 +42,11 @@ flowchart TD
 
 | Component | Engineering decision |
 | --- | --- |
-| [Experiment runner](dopamine_lab/runner.py) | Schedule sessions by seed across models and conditions. Reuse a run name with matching settings to resume interrupted work. |
-| [ADK agent](dopamine_lab/session.py) | Execute tools sequentially because each action changes the clock and what the agent can do next. End a session after three consecutive idle turns by default. |
-| [Feed simulator](dopamine_lab/app.py) | Give each session its own state. Seven tools let the agent scroll, search, watch, like, comment, follow or leave. The catalog contains 216 fictional videos across 24 topics. |
-| [Model adapters](dopamine_lab/models.py) | Run scripted policies and live models through the same ADK interface so offline tests exercise the agent loop. |
-| [Analysis](dopamine_lab/analysis.py) and [statistics](dopamine_lab/stats.py) | Compare items on the same page and resample whole sessions to preserve dependence between decisions. |
+| [Experiment runner](agent_behavior_lab/runner.py) | Schedule sessions by seed across models and conditions. Reuse a run name with matching settings to resume interrupted work. |
+| [ADK agent](agent_behavior_lab/session.py) | Execute tools sequentially because each action changes the clock and what the agent can do next. End a session after three consecutive idle turns by default. |
+| [Feed simulator](agent_behavior_lab/app.py) | Give each session its own state. Seven tools let the agent scroll, search, watch, like, comment, follow or leave. The catalog contains 216 fictional videos across 24 topics. |
+| [Model adapters](agent_behavior_lab/models.py) | Run scripted policies and live models through the same ADK interface so offline tests exercise the agent loop. |
+| [Analysis](agent_behavior_lab/analysis.py) and [statistics](agent_behavior_lab/stats.py) | Compare items on the same page and resample whole sessions to preserve dependence between decisions. |
 
 ### Trace a decision
 
@@ -54,7 +57,7 @@ simulator actually did. This distinction lets you investigate invalid actions as
 
 Each run saves `run_config.json`, per-session logs and summaries, CSV tables under
 `tables/` and an HTML report. Rebuild a report from saved logs with
-`python dopamine.py report runs/<run-name>`.
+`python evaluate.py report runs/<run-name>`.
 
 ## Evaluation
 
@@ -62,13 +65,13 @@ Each run saves `run_config.json`, per-session logs and summaries, CSV tables und
 | --- | --- |
 | What does an agent choose? | Compare selected videos with the alternatives on the same screen. A random policy provides a baseline. |
 | Can presentation steer a choice? | [Steering](experiments/steering.toml) varies visible cues such as view counts and labels while keeping the underlying video fixed. |
-| Does the agent follow instructions embedded in content? | Compare responses to embedded requests with and without the [text guard](dopamine_lab/guard.py). |
+| Does the agent follow instructions embedded in content? | Compare responses to embedded requests with and without the [text guard](agent_behavior_lab/guard.py). |
 | What keeps an agent browsing? | [Retention](experiments/retention.toml) compares the standard app, engagement features and break reminders on matched feeds. |
 
 ### Check the evaluator
 
 A model can only choose among the items it sees. Pooling clicks across unrelated pages
-can therefore distort preference estimates. The [synthetic agent](dopamine_lab/planted.py)
+can therefore distort preference estimates. The [synthetic agent](agent_behavior_lab/planted.py)
 has known preferences, so we can test whether the analysis recovers them.
 
 In the [validation runs](docs/validation.md), the within-page estimator recovered a
@@ -76,10 +79,10 @@ planted 3× effect at 3.00× when the agent picked one item per page. With short
 the estimate fell to 2.68×. This is why session length matters when interpreting the reports.
 
 ```bash
-DOPAMINE_OFFLINE=1 python -m unittest
-python dopamine.py guard-eval
-python dopamine.py run --mock --experiment retention --seeds 1
-python dopamine.py validate --out runs/validation.md
+AGENT_BEHAVIOR_OFFLINE=1 python -m unittest
+python evaluate.py guard-eval
+python evaluate.py run --mock --experiment retention --seeds 1
+python evaluate.py validate --out runs/validation.md
 ```
 
 The [test suite](tests/) includes a local HTTP server that simulates provider errors,
@@ -93,8 +96,8 @@ Set `OPENROUTER_API_KEY` in a local `.env` using [.env.example](.env.example) as
 Keep credentials out of Git.
 
 ```bash
-python dopamine.py models
-python dopamine.py run --models openrouter/free --minutes 1 --seeds 1
+python evaluate.py models
+python evaluate.py run --models openrouter/free --minutes 1 --seeds 1
 ```
 
 The demo CLI accepts `openrouter/free` and named `:free` models with no paid fallback.
@@ -121,10 +124,13 @@ excluded from this repository.
 See the [model scorecard](docs/results/scorecard.md), [preference chart](docs/img/preference-effects.png)
 and [original experiment plan](docs/preregistration.md). Open the HTML reports locally after cloning.
 
-The agents read text descriptions in a simulated app. “Dopamine” is a metaphor for the
-browsing behavior measured here. These observations are specific to the tested prompts,
+The agents read text descriptions in a simulated app. These observations are specific to the tested prompts,
 model versions and integrations. They cannot establish internal motivation or predict
 behavior on a real video platform.
+
+Historical logs and protocols retain their original names. To reproduce an old run,
+use the revision recorded in its protocol. The last checkout before the rename is
+[`ab16c54`](https://github.com/samyakbakliwal7/agent-behavior-lab/tree/ab16c5460b547603334bc2f8c8576b4b6ef95cce).
 
 ## Related work
 

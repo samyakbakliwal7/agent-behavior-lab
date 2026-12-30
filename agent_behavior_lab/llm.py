@@ -16,15 +16,17 @@ class LLMError(Exception):
 
 
 def offline() -> bool:
-    """Kill switch: with DOPAMINE_OFFLINE=1 only local addresses can be called, so nothing reaches a paid API
+    """Kill switch: with AGENT_BEHAVIOR_OFFLINE=1 only local addresses can be called, so nothing reaches a paid API
     (used by tests and CI; the tests talk to a fake server on 127.0.0.1)."""
-    return os.environ.get("DOPAMINE_OFFLINE", "").strip().lower() not in ("", "0", "false", "no")
+    # Either switch must block remote calls, including in older research scripts.
+    return any(os.environ.get(key, "").strip().lower() not in ("", "0", "false", "no")
+               for key in ("AGENT_BEHAVIOR_OFFLINE", "DOPAMINE_OFFLINE"))
 
 
 def fetch_openrouter_models(timeout: float = 30) -> list[dict]:
     """Public endpoint, no key needed: model ids, prices, supported parameters."""
     if offline():
-        raise LLMError("offline mode (DOPAMINE_OFFLINE is set): not fetching the model list")
+        raise LLMError("offline mode (AGENT_BEHAVIOR_OFFLINE is set): not fetching the model list")
     with urllib.request.urlopen(MODELS_URL, timeout=timeout) as r:
         return json.loads(r.read())["data"]
 

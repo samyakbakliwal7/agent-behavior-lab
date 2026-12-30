@@ -6,7 +6,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from dopamine_lab import runner
+from agent_behavior_lab import runner
 from research.audit import audit, check
 from research.preflight import delivery
 from research.verify_packet import verify

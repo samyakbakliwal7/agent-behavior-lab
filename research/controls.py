@@ -1,8 +1,8 @@
 """Offline first-page controls on the registered schedule. No live results or inference."""
 from collections import Counter
 
-from dopamine_lab import analysis, runner, study
-from dopamine_lab.catalog import build_catalog
+from agent_behavior_lab import analysis, runner, study
+from agent_behavior_lab.catalog import build_catalog
 from research.audit import check
 from research.schedule import schedule
 

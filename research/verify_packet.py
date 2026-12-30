@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from zipfile import ZipFile
 
-from dopamine_lab.catalog import build_catalog
+from agent_behavior_lab.catalog import build_catalog
 from research.schedule import schedule
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,8 +41,8 @@ def verify(path=ARCHIVE):
                 catalog = [asdict(video) for video in build_catalog("v1")]
                 if len(catalog) != 216 or json.loads(raw) != json.loads(json.dumps(catalog)):
                     raise ValueError("Video catalog differs")
-            elif name != "README.md" and (ROOT / name).read_bytes() != raw:
-                raise ValueError(f"Local copy differs from archive for {name}")
+            elif name != "README.md" and (not (ROOT / name).is_file() or (ROOT / name).read_bytes() != raw):
+                raise ValueError(f"Local copy differs from archive for {name}. Use the frozen checkout at ab16c54.")
     return len(manifest)
 
 

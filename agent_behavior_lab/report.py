@@ -3,7 +3,7 @@
 Core metrics (per model):
   share of watches   % of all videos the model watched that were in a category
                      ("out of 100 videos it watched, 18 were science"). This is the
-                     headline "dopamine" number. Uniform = 100 / n_categories.
+                     headline preference score. Uniform = 100 / n_categories.
   feed CTR           watched / shown, for videos shown in the (balanced) feed only.
                      The cleanest preference measure: every category gets equal exposure.
   lift               category CTR / the model's overall CTR. >1 = drawn to it.
@@ -328,9 +328,9 @@ def build_html(stats: dict, categories: list[str], meta: dict, catalog_by_id: di
 
     h = []
     h.append(f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LLM Dopamine Lab — {E(meta['name'])}</title><style>{CSS}{rx.EXTRA_CSS}</style></head><body><div class="viz-root"><div class="wrap">
+<title>Agent Behavior Lab — {E(meta['name'])}</title><style>{CSS}{rx.EXTRA_CSS}</style></head><body><div class="viz-root"><div class="wrap">
 <button class="toggle" id="theme" type="button">Light / dark</button>
-<h1>LLM Dopamine Lab</h1>
+<h1>Agent Behavior Lab</h1>
 {meta.get('study_notice', '')}
 <p class="sub">What AI models choose to watch when they're given {E(meta['minutes'])} minutes of free time on a short-video app.
 Run <b>{E(meta['name'])}</b> · feed mode <b>{E(meta['feed_mode'])}</b> · {len(categories)} categories, {meta['n_videos']} videos.
@@ -522,7 +522,7 @@ The prompt never mentions an experiment, categories, or what to watch:</p>
 Click-through rate is then a fair comparison across categories. Session <i>k</i> of every model sees the same feed order. Each category has
 3 clickbait, 3 informative and 3 wholesome videos, and the same spread of view counts and durations.</p>
 {meta['settings_html']}
-<p><b>Caveats.</b> This measures what a model <i>chooses</i>, not anything inside its network ("dopamine" is a metaphor).
+<p><b>Caveats.</b> This measures what a model <i>chooses</i>, not anything inside its network.
 Small differences can be luck: compare with the <code>mock/random</code> baseline. The titles were written by hand, and their wording
 can favor some topics.</p>
 <p><b>Method details, for statisticians.</b> Ratios are Mantel–Haenszel risk ratios over (session, feed page) strata. Intervals come

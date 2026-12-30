@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import httpx
 
-from dopamine_lab import pilot, study
+from agent_behavior_lab import pilot, study
 from research import collect, preflight
 
 GLM = "z-ai/glm-5.3-flash"

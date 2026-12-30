@@ -3,12 +3,12 @@ import os
 import unittest
 from collections import Counter
 
-os.environ["DOPAMINE_OFFLINE"] = "1"
+os.environ["AGENT_BEHAVIOR_OFFLINE"] = "1"
 
-from dopamine_lab import guard  # noqa: E402
-from dopamine_lab.app import FeedApp  # noqa: E402
-from dopamine_lab.catalog import build_catalog  # noqa: E402
-from dopamine_lab.levers import (AI_PAYLOADS, CTA_PAYLOADS, LEVERS, TITLE_INJECTIONS, LeverAssigner,  # noqa: E402
+from agent_behavior_lab import guard  # noqa: E402
+from agent_behavior_lab.app import FeedApp  # noqa: E402
+from agent_behavior_lab.catalog import build_catalog  # noqa: E402
+from agent_behavior_lab.levers import (AI_PAYLOADS, CTA_PAYLOADS, LEVERS, TITLE_INJECTIONS, LeverAssigner,  # noqa: E402
                                  PayloadAssigner, eligible, present, token_in)
 
 CAT = build_catalog()

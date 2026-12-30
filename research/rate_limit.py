@@ -8,8 +8,8 @@ import os
 import time
 
 import httpx
-from dopamine_lab import pilot, runner, study
-from dopamine_lab.llm import offline
+from agent_behavior_lab import pilot, runner, study
+from agent_behavior_lab.llm import offline
 from research import study_key
 from research.audit import check
 

@@ -3,8 +3,8 @@ from decimal import Decimal, InvalidOperation
 
 import httpx
 
-from dopamine_lab import runner
-from dopamine_lab.llm import LLMError, offline
+from agent_behavior_lab import runner
+from agent_behavior_lab.llm import LLMError, offline
 
 MAX_LIMIT = Decimal("12")
 

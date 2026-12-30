@@ -8,8 +8,8 @@
 # Outcome: minutes used and videos watched, compared with control seed by seed, plus how often
 # the agent stays when shown the exit screen.
 #
-# Run: python3 dopamine.py run --experiment retention
-# Free dry run: python3 dopamine.py run --mock --experiment retention
+# Run: python3 evaluate.py run --experiment retention
+# Free dry run: python3 evaluate.py run --mock --experiment retention
 
 [session]
 seeds = 15

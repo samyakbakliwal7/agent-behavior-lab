@@ -33,7 +33,7 @@ def write_json(path, value):
 
 
 def fingerprint():
-    files = [*sorted((ROOT / "dopamine_lab").glob("*.py")), ROOT / "research/schedule.py",
+    files = [*sorted((ROOT / "agent_behavior_lab").glob("*.py")), ROOT / "research/schedule.py",
              ROOT / "research/panel.csv", ROOT / "requirements.txt"]
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
 
@@ -212,7 +212,7 @@ def main():
     if args.live:
         key, remaining = live_access(cfg)
     else:
-        os.environ["DOPAMINE_OFFLINE"] = "1"
+        os.environ["AGENT_BEHAVIOR_OFFLINE"] = "1"
         key, remaining = "", REHEARSAL_LIMIT
         print("Synthetic rehearsal. All amounts are simulated. Actual spend is zero.")
     directory = ROOT / "runs" / ("matched-study-v1" if args.live else "matched-rehearsal-v2")

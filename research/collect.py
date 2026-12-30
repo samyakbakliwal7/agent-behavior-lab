@@ -7,8 +7,8 @@ import json
 import os
 from pathlib import Path
 
-from dopamine_lab import runner, study
-from dopamine_lab.llm import offline
+from agent_behavior_lab import runner, study
+from agent_behavior_lab.llm import offline
 from research import audit, preflight, rate_limit, study_key, verify_packet
 
 OPS = study.ROOT / "runs/osf-submission"

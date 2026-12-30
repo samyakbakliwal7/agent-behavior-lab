@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import httpx
 
-from dopamine_lab import analysis, report, study
-from dopamine_lab.llm import LLMError
+from agent_behavior_lab import analysis, report, study
+from agent_behavior_lab.llm import LLMError
 
 
 class StudyTests(unittest.TestCase):
@@ -19,7 +19,7 @@ class StudyTests(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         self.run = Path(stack.enter_context(tempfile.TemporaryDirectory())) / "study"
-        stack.enter_context(patch.dict(os.environ, DOPAMINE_OFFLINE="1"))
+        stack.enter_context(patch.dict(os.environ, AGENT_BEHAVIOR_OFFLINE="1"))
         stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
         stack.enter_context(patch("socket.socket.connect", side_effect=AssertionError("Network access")))
         stack.enter_context(patch.object(study.runner, "load_api_key", side_effect=AssertionError("Credential access")))

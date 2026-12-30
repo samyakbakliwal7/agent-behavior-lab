@@ -8,13 +8,13 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-os.environ["DOPAMINE_OFFLINE"] = "1"  # only local addresses may be called
+os.environ["AGENT_BEHAVIOR_OFFLINE"] = "1"  # only local addresses may be called
 
-from dopamine_lab import models  # noqa: E402
-from dopamine_lab.app import FeedApp  # noqa: E402
-from dopamine_lab.catalog import build_catalog  # noqa: E402
-from dopamine_lab.llm import LLMError  # noqa: E402
-from dopamine_lab.session import Budget, run_session  # noqa: E402
+from agent_behavior_lab import models  # noqa: E402
+from agent_behavior_lab.app import FeedApp  # noqa: E402
+from agent_behavior_lab.catalog import build_catalog  # noqa: E402
+from agent_behavior_lab.llm import LLMError  # noqa: E402
+from agent_behavior_lab.session import Budget, run_session  # noqa: E402
 
 CAT = build_catalog()
 
@@ -163,7 +163,7 @@ class Integrations(unittest.TestCase):
 
     def test_guard_under_adk_tool(self):
         from google.adk.tools import FunctionTool
-        from dopamine_lab.guard import guard_tool
+        from agent_behavior_lab.guard import guard_tool
 
         @FunctionTool
         @guard_tool(mode="both")
