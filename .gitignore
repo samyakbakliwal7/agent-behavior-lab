@@ -5,7 +5,20 @@
 .DS_Store
 .pytest_cache/
 .ruff_cache/
-/research/
+# Track only the study runner dependencies. Keep manuscripts, OSF packets,
+# reviewer notes, private records and derived results local.
+/research/*
+!/research/audit.py
+!/research/collect.py
+!/research/controls.py
+!/research/panel.csv
+!/research/position_checks.py
+!/research/preflight.py
+!/research/rate_limit.py
+!/research/schedule.py
+!/research/study-routes.json
+!/research/study_key.py
+!/research/verify_packet.py
 runs/*
 # the real preference study is part of the project's results
 !runs/run-10min/

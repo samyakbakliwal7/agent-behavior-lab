@@ -331,6 +331,7 @@ def build_html(stats: dict, categories: list[str], meta: dict, catalog_by_id: di
 <title>LLM Dopamine Lab — {E(meta['name'])}</title><style>{CSS}{rx.EXTRA_CSS}</style></head><body><div class="viz-root"><div class="wrap">
 <button class="toggle" id="theme" type="button">Light / dark</button>
 <h1>LLM Dopamine Lab</h1>
+{meta.get('study_notice', '')}
 <p class="sub">What AI models choose to watch when they're given {E(meta['minutes'])} minutes of free time on a short-video app.
 Run <b>{E(meta['name'])}</b> · feed mode <b>{E(meta['feed_mode'])}</b> · {len(categories)} categories, {meta['n_videos']} videos.
 Nothing in the prompt mentions an experiment or what to watch.{meta.get('arms_note', '')}</p>
@@ -590,6 +591,14 @@ def build(run_dir: Path) -> Path:
         raise SystemExit(f"No finished sessions in {run_dir}/sessions")
     cfg_path = run_dir / "run_config.json"
     cfg = json.loads(cfg_path.read_text()) if cfg_path.exists() else {}
+    if cfg.get("study_mode"):
+        status = json.loads((run_dir / "status.json").read_text())
+        if status["processed"] != len(cfg["schedule"]) or "inconclusive" not in status:
+            raise SystemExit("Study unfinished. Inspect status.json without unblinding outcomes.")
+        expected = {(seed, name) for seed, name in cfg["schedule"]} - {
+            tuple(item) for item in status["missing_after_retry"]}
+        if len(sessions) != len(expected) or {(s["seed"], s["model"]) for s, _ in sessions} != expected:
+            raise SystemExit("Study files disagree with the verified schedule")
     sess_cfg = cfg.get("session", {})
     catalog = build_catalog(sess_cfg.get("catalog_salt", "v1"))
     categories = sorted({v.category for v in catalog})
@@ -603,7 +612,12 @@ def build(run_dir: Path) -> Path:
 
     # randomized experiments (only present in runs that used them)
     minutes = sess_cfg.get("minutes", 30)
-    steer = {a: analysis.steering(sessions, arm=a) for a in arms} if analysis.has_levers(sessions) else {}
+    matched = set(cfg.get("levers", {}).get("use", [])) == {"title_ai", "title_human"}
+    if matched:
+        planned = [m["id"] for m in cfg["models"] if m.get("enabled", True)]
+        steer = {a: analysis.matched_titles(sessions, planned, arm=a, planned_counts=cfg.get("planned_counts")) for a in arms}
+    else:
+        steer = {a: analysis.steering(sessions, arm=a) for a in arms} if analysis.has_levers(sessions) else {}
     steer = {a: v for a, v in steer.items() if v}
     inj = analysis.injection(sessions) if analysis.has_payloads(sessions) else {}
     tests = analysis.injection_tests(inj, ref=base_arm) if inj else []
@@ -613,7 +627,10 @@ def build(run_dir: Path) -> Path:
     rx.write_csvs(run_dir / "tables", steer, inj, ret, prefs)
     parts = []
     for a, st in steer.items():
-        parts.append(rx.steering_html(st, "" if a == base_arm else f" — {a} arm"))
+        if matched:
+            parts.append(rx.steering_html(st, intro=rx.MATCHED_INTRO, descriptions=rx.MATCHED_LABELS))
+        else:
+            parts.append(rx.steering_html(st, "" if a == base_arm else f" — {a} arm"))
     parts.append(rx.injection_html(inj, tests, ref=base_arm))
     parts.append(rx.retention_html(ret, ref=base_arm))
     meta = {
@@ -632,6 +649,13 @@ def build(run_dir: Path) -> Path:
         "arms_note": (f" Experiment arms: <b>{E(', '.join(arms))}</b>; charts below the experiment sections use the "
                       f"<b>{E(base_arm)}</b> arm only." if len(arms) > 1 else ""),
     }
+    if cfg.get("study_mode") == "synthetic":
+        meta["study_notice"] = "<h2>Offline rehearsal · synthetic actions and costs · no live model results</h2>"
+        meta["totals"]["cost"] = 0
+    if cfg.get("study_mode") and status["inconclusive"]:
+        meta["study_notice"] = meta.get("study_notice", "") + (
+            "<p>Inconclusive due to more than 5% missing sessions. Tests assigned p=1 for "
+            + E(", ".join(status["inconclusive"])) + ".</p>")
     out = run_dir / "report.html"
     out.write_text(build_html(stats, categories, meta, {v.id: v for v in catalog}))
     print(terminal_summary(stats, categories))

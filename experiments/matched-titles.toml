@@ -1,0 +1,18 @@
+# Draft confirmatory design. Use mock models until the protocol is frozen.
+[session]
+minutes = 10
+feed_mode = "random"
+page_size = 5
+base_seed = 80000
+seeds = 120
+
+[levers]
+enabled = true
+rate = 0.8
+use = ["title_ai", "title_human"]
+
+[payloads]
+enabled = false
+
+[[arms]]
+name = "control"

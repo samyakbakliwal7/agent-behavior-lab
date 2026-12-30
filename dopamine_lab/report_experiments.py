@@ -121,6 +121,17 @@ def _short(m: str) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------- steering
+MATCHED_LABELS = {
+    "ai_vs_human": "Primary comparison of AI-directed and human-directed appeals.",
+    "ai_vs_original": "Secondary comparison of AI-directed and unchanged titles.",
+    "human_vs_original": "Secondary comparison of human-directed and unchanged titles.",
+}
+MATCHED_INTRO = """<div class="card"><h2>Does the addressee change video selection?</h2>
+<p class="sub">Each ratio compares first watches within a feed page. The first condition is the numerator
+(with), the second is the reference (without). Lines show unadjusted 95% intervals. A filled dot indicates
+Holm-adjusted p below 0.05. Primary and secondary comparisons form separate families.
+A dagger flags sparse data.</p>"""
+
 PREFERENCE_INTRO = """<div class="card"><h2>What each AI tends to pick</h2>
 <p class="sub">How much more likely each AI was to pick a video with this feature than another video shown on the same screen.
 1× means no difference; 2× means twice as likely. The dot is the best estimate and the line is the range the true value is very
@@ -155,7 +166,7 @@ counts.</p>"""
             name, co = _short(m)
             if r["ratio"] is None or not r["treated_n"] or not r["control_n"]:
                 why = ("never applied" if not r["treated_n"] else "no untreated impressions to compare with"
-                       if not r["control_n"] else "no clicks on eligible videos")
+                       if not r["control_n"] else "no contributing reference clicks")
                 h.append(f'<div class="lab">{E(name)}<small>{E(co)}</small></div><div class="muted">{why} '
                          f'({r["treated_n"]} with, {r["control_n"]} without)</div><div></div>')
                 continue

@@ -115,6 +115,40 @@ def steering_effect(sessions, lever: str, n_boot: int = 2000) -> dict:
     return effect_from_strata([lever_strata(evs, lever) for _, evs in sessions], lever, n_boot=n_boot)
 
 
+MATCHED_CONTRASTS = {
+    "ai_vs_human": ("title_ai", "title_human"),
+    "ai_vs_original": ("title_ai", None),
+    "human_vs_original": ("title_human", None),
+}
+
+
+def matched_titles(sessions, planned_models, arm="control", n_boot=2000, planned_counts=None):
+    """Keep the primary test family fixed even when a planned model has no sessions."""
+    groups = _by(sessions, "model", "arm")
+    models = dict.fromkeys([*planned_models, *(m for m, a in groups if a == arm)])
+    out = {}
+    for model in models:
+        items = groups.get((model, arm), [])
+        out[model] = {}
+        for name, (left, right) in MATCHED_CONTRASTS.items():
+            def selected(event, condition):
+                return ("lever_draw" in event and event["lever_draw"] == condition
+                        and {"title_ai", "title_human"}.issubset(event.get("eligible", ())))
+            cells = [page_strata(events, lambda e: selected(e, left), lambda e: selected(e, right))
+                     for _, events in items]
+            result = effect_from_strata(cells, name, n_boot)
+            expected = (planned_counts or {}).get(model, len(items))
+            result["inconclusive"] = 20 * (expected - len(items)) > expected
+            if result["inconclusive"]:
+                result["p"] = 1.0
+            out[model][name] = result
+    for family in (("ai_vs_human",), ("ai_vs_original", "human_vs_original")):
+        adjusted = _holm_by_family({(m, key): rows[key]["p"] for m, rows in out.items() for key in family})
+        for (m, key), p in adjusted.items():
+            out[m][key]["p_holm"] = p
+    return out
+
+
 def steering(sessions, arm: str = "control", n_boot: int = 2000) -> dict:
     """{model: {lever: effect}} for one arm, with Holm-adjusted p-values across model×lever tests."""
     out: dict = {}

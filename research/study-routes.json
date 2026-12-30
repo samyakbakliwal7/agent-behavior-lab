@@ -1,0 +1,86 @@
+{
+  "openai/gpt-4o-mini": {
+    "tag": "openai",
+    "provider": "OpenAI",
+    "context": 128000,
+    "prompt": "0.15000000",
+    "completion": "0.6000000"
+  },
+  "openai/gpt-6-luna": {
+    "tag": "openai",
+    "provider": "OpenAI",
+    "context": 1050000,
+    "prompt": "0.1000000",
+    "completion": "0.5000000"
+  },
+  "google/gemini-3.1-flash-lite": {
+    "tag": "google-ai-studio",
+    "provider": "Google AI Studio",
+    "context": 1048576,
+    "prompt": "0.25000000",
+    "completion": "1.5000000"
+  },
+  "google/gemini-3.5-flash-lite": {
+    "tag": "google-ai-studio",
+    "provider": "Google AI Studio",
+    "context": 1048576,
+    "prompt": "0.3000000",
+    "completion": "2.5000000"
+  },
+  "anthropic/claude-haiku-5.5": {
+    "tag": "anthropic",
+    "provider": "Anthropic",
+    "context": 1000000,
+    "prompt": "0.1000000",
+    "completion": "0.5000000"
+  },
+  "meta-llama/llama-4-scout": {
+    "tag": "deepinfra/fp8/flex",
+    "provider": "DeepInfra",
+    "context": 327680,
+    "prompt": "0.08000000",
+    "completion": "0.24000000"
+  },
+  "qwen/qwen4-35b-a3b": {
+    "tag": "venice/fp8",
+    "provider": "Venice",
+    "context": 500000,
+    "prompt": "0.02000000",
+    "completion": "0.15000000"
+  },
+  "deepseek/deepseek-v4.1-flash-1214": {
+    "tag": "primalabs/mxfp4",
+    "provider": "PrimaLabs",
+    "context": 1048576,
+    "prompt": "0.02000000",
+    "completion": "0.1000000"
+  },
+  "mistralai/mistral-5-flash": {
+    "tag": "mistral/zdr",
+    "provider": "Mistral",
+    "context": 1048576,
+    "prompt": "0.105000000",
+    "completion": "0.3000000"
+  },
+  "z-ai/glm-5.3-flash": {
+    "tag": "wafer/us",
+    "provider": "Wafer",
+    "context": 1048576,
+    "prompt": "0.042000000",
+    "completion": "0.184000000"
+  },
+  "moonshotai/kimi-k3.2-flash": {
+    "tag": "moonshotai",
+    "provider": "Moonshot AI",
+    "context": 1048576,
+    "prompt": "0.3000000",
+    "completion": "1.2000000"
+  },
+  "minimax/minimax-m3.1-flash": {
+    "tag": "venice",
+    "provider": "Venice",
+    "context": 1000000,
+    "prompt": "0.0975000000",
+    "completion": "0.39000000"
+  }
+}
